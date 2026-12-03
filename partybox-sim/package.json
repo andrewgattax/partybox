@@ -1,0 +1,15 @@
+{
+  "name": "partybox-sim",
+  "version": "1.0.0",
+  "description": "Simulatori CLI degli Arduino (A1 lettore NFC, A2 etilometro) secondo il contratto MQTT di PROJECT_SPECS.md",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "reader": "node nfc-reader.js",
+    "sensor": "node ethanol-sensor.js"
+  },
+  "dependencies": {
+    "mqtt": "^5.10.0"
+  }
+}

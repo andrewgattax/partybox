@@ -1,0 +1,8 @@
+# macOS
+.DS_Store
+
+# Credenziali WiFi/broker dei firmware: si versiona solo config.example.h
+partybox-ard/*/include/config.h
+
+# Impostazioni locali di Claude Code
+.claude/settings.local.json
