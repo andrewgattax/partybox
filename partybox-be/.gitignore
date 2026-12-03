@@ -31,8 +31,3 @@ build/
 
 ### VS Code ###
 .vscode/
-
-### Docker (volumi locali) ###
-docker/mysql/
-docker/mosquitto/data/
-docker/mosquitto/log/

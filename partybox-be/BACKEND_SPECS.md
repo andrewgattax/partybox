@@ -219,7 +219,7 @@ Il dispatcher in ingresso è un confine, quindi:
   formato `ProblemDetail`. `@DataJpaTest` per le query custom, con
   `@AutoConfigureTestDatabase(replace = NONE)`: gira sul MySQL di compose (non c'è un DB in memoria),
   così si testa lo schema reale.
-- **Integration test** (`@SpringBootTest`) contro lo stack di `compose.yaml` per i flussi end-to-end
+- **Integration test** (`@SpringBootTest`) contro MySQL e Mosquitto di `../compose.yaml` per i flussi end-to-end
   MQTT. Gli eventi si verificano con `@RecordApplicationEvents`.
 - I timeout nei test si accorciano via property (es. `partybox.signup.timeout=1s`).
 - Ogni `@SpringBootTest` si connette a MQTT con lo stesso client id e agli stessi topic: le classi

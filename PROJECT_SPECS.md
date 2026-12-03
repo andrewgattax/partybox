@@ -16,8 +16,8 @@ leaderboard web.
 | A2 | **Arduino 2 — Ethanol sensor** | Su comando MQTT esegue una misura di etanolo e pubblica il risultato; LED/display di stato | `partybox-ard/ethsensor/` |
 | BE | **Backend** | Login/registrazione card, orchestrazione misure, macchina a stati + eventi di status agli Arduino, classifica, WebSocket verso FE | `partybox-be/` |
 | FE | **Frontend** | Leaderboard live via WebSocket + form di signup (esito via SSE) | `partybox-fe/` |
-| MQ | **Broker MQTT** | Bus di messaggi tra Arduino e BE (Mosquitto 2, porta 1883) | `partybox-be/compose.yaml` |
-| DB | **MySQL** | Persistenza utenti, card e misurazioni (MySQL 8.4, schema da JPA) | `partybox-be/compose.yaml` |
+| MQ | **Broker MQTT** | Bus di messaggi tra Arduino e BE (Mosquitto 2, porta 1883) | `compose.yaml` |
+| DB | **MySQL** | Persistenza utenti, card e misurazioni (MySQL 8.4, schema da JPA) | `compose.yaml` |
 
 Stack software:
 - **BE**: Spring Boot (Java). Moduli previsti: client MQTT (es. Spring Integration
@@ -247,7 +247,7 @@ con almeno una misura.
 - Criterio di classifica: implementato il max assoluto; alternative (ultima misura,
   per serata) da valutare.
 - Unità mostrata: mV grezzi o conversione in ppm / stima (non calibrata).
-- Deploy: tutto in Docker Compose (broker + DB + BE + FE)?
+- Deploy: `compose.yaml` alla radice avvia tutto (broker, DB, BE, FE); manca un deploy fuori dalla rete locale.
 - Sicurezza MQTT (utente/password, TLS) — per ora rete locale senza auth.
 
 ## 8. Note operative

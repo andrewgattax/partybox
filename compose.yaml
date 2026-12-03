@@ -1,10 +1,13 @@
-# Stack completo: backend + MySQL + broker MQTT (Mosquitto).
+# Stack completo: frontend + backend + broker MQTT (Mosquitto) + MySQL.
 #   Tutto:                      docker compose up -d --build --wait
-#   Solo infrastruttura (sviluppo con ./mvnw spring-boot:run o test):
+#   Solo infrastruttura (sviluppo con ./mvnw spring-boot:run, test, npm run dev):
 #                               docker compose up -d --wait mysql mosquitto
 #   Stop:                       docker compose down
+# Le immagini di backend e frontend si buildano dai Dockerfile in partybox-be/ e partybox-fe/.
 # Non far girare insieme il backend in Docker e quello locale/test: entrambi riceverebbero
 # gli stessi messaggi MQTT. I dati persistono in ./docker/** (cartelle locali, ignorate da git).
+name: partybox
+
 services:
   mysql:
     image: mysql:8.4
@@ -44,7 +47,7 @@ services:
       retries: 10
 
   backend:
-    build: .
+    build: ./partybox-be
     image: partybox-be:latest
     container_name: partybox-backend
     restart: unless-stopped
@@ -60,6 +63,8 @@ services:
       DB_PASSWORD: ${MYSQL_PASSWORD:-partybox}
       MQTT_BROKER_URL: tcp://mosquitto:1883
       MQTT_CLIENT_ID: partybox-be-docker
+      # origini del frontend ammesse da CORS e WebSocket (partybox.cors.allowed-origins)
+      PARTYBOX_CORS_ALLOWEDORIGINS: http://localhost:5173,http://127.0.0.1:5173
       TZ: Europe/Zurich
     ports:
       - "${BACKEND_PORT:-8080}:8080"   # REST, SSE, WebSocket (/ws), /actuator/health
@@ -69,4 +74,25 @@ services:
       interval: 10s
       timeout: 5s
       start_period: 40s
+      retries: 5
+
+  frontend:
+    build:
+      context: ./partybox-fe
+      args:
+        # indirizzo del BE visto dal browser, finisce nel bundle
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:${BACKEND_PORT:-8080}}
+    image: partybox-fe:latest
+    container_name: partybox-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      # 5173 è l'origine ammessa dal CORS del backend (partybox.cors.allowed-origins)
+      - "5173:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 3s
       retries: 5

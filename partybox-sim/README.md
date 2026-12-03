@@ -13,7 +13,7 @@ npm run sensor            # A2, etilometro
 
 Opzioni: `--url mqtt://host:1883` (o `MQTT_URL`), reader `--card <uid>` (card di default),
 sensor `--warmup <s>` (default 5) e `--duration <s>` (default 3). `NO_COLOR=1` per log senza colori.
-Serve il broker di `partybox-be/compose.yaml` e, per avere risposte, il backend avviato.
+Serve il broker di `../compose.yaml` e, per avere risposte, il backend avviato.
 
 ## A1 — lettore NFC (`nfc-reader.js`)
 

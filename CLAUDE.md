@@ -24,15 +24,11 @@ La storia dei vecchi repo separati è conservata sotto ogni sottocartella (`git 
   - **Java**: il JDK di default sul PATH è 17. Lanciare Maven con `JAVA_HOME=$(/usr/libexec/java_home -v 25)`.
   - **Maven wrapper fissato a 3.9.11**: con la 3.10.x l'import Maven di IntelliJ 2026.1 fallisce
     (`No implementation for ArtifactHandlerManager`) e tutti gli import risultano rossi. Non aggiornarlo.
-  - **Infrastruttura**: `compose.yaml` avvia MySQL 8.4 (`localhost:3306`, db/user/password `partybox`),
-    Mosquitto 2 (`1883` MQTT, `9001` WebSocket, anonimo; config in `docker/mosquitto/config/`) e il
-    backend (`partybox-backend`, immagine `partybox-be:latest` dal `Dockerfile`, porta `8080`, profilo
-    `docker`). Volumi come cartelle locali in `docker/` (dati ignorati da git).
-    - Tutto lo stack: `docker compose up -d --build --wait`.
-    - Sviluppo o test del backend: `docker compose up -d --wait mysql mosquitto` (oppure
-      `docker compose stop backend`). **Mai il backend in Docker insieme a `./mvnw spring-boot:run` o
-      `./mvnw test`**: riceverebbero gli stessi messaggi MQTT e la 8080 sarebbe occupata.
-    - Il `Dockerfile` non esegue i test (servono MySQL e Mosquitto): lanciarli prima con `./mvnw test`.
+  - **Infrastruttura**: vedi `compose.yaml` alla radice (sezione sotto). Il `Dockerfile` del backend
+    (immagine `partybox-be:latest`, profilo `docker`) non esegue i test, che servono MySQL e Mosquitto:
+    lanciarli prima con `./mvnw test`.
+  - **Mai il backend in Docker insieme a `./mvnw spring-boot:run` o `./mvnw test`**: riceverebbero gli
+    stessi messaggi MQTT e la 8080 sarebbe occupata. Prima: `docker compose stop backend` (dalla radice).
   - **Stato**: tutti i capitoli di BACKEND_SPECS.md implementati (misura, signup SSE, WebSocket,
     leaderboard, health). Endpoint: `POST /api/signup` (SSE), `GET /api/leaderboard`, `GET /api/status`,
     `ws://…/ws`, `GET /actuator/health`.
@@ -45,6 +41,8 @@ La storia dei vecchi repo separati è conservata sotto ogni sottocartella (`git 
     mantenerlo nelle nuove classi di test a contesto completo.
 - `partybox-fe/` — frontend **React 19 + Vite + TypeScript**, nessuna libreria oltre a React.
   Dettagli e struttura in `partybox-fe/README.md`.
+  - In Docker: `Dockerfile` (build Vite + nginx, `VITE_API_URL` come build arg) e `nginx.conf` (fallback SPA).
+    Il container `partybox-frontend` usa la porta 5173 come il dev server: non avviarli insieme.
   - Comandi: `npm run dev` (http://localhost:5173, l'origine ammessa dal CORS del BE) · `npm run build`
     (tsc + vite) · `npm run lint` (oxlint). Richiede il backend avviato.
   - `VITE_API_URL` (default `http://localhost:8080`, override in `.env.local`) per REST/SSE; il WebSocket
@@ -57,6 +55,14 @@ La storia dei vecchi repo separati è conservata sotto ogni sottocartella (`git 
   etilometro), secondo il contratto MQTT. Loggano ogni cambio di stato con il colore teorico del LED
   (tabelle colori nel README). Il sensore ha modalità `noreply`/`invalid`/`slow` per testare i timeout
   del backend. Se il contratto MQTT cambia, aggiornare anche i simulatori.
+- `compose.yaml` (radice) — stack completo: MySQL 8.4 (`3306`, db/user/password `partybox`), Mosquitto 2
+  (`1883`, `9001` WebSocket, anonimo), backend (`8080`) e frontend (`5173`, nginx). Le immagini di backend e
+  frontend si buildano dai Dockerfile delle rispettive cartelle. Dati in `docker/` (config di Mosquitto
+  versionata, dati di MySQL/Mosquitto ignorati da git). Il backend in Docker accetta CORS da
+  `localhost:5173` e `127.0.0.1:5173` (`PARTYBOX_CORS_ALLOWEDORIGINS`).
+  - Tutto: `docker compose up -d --build --wait`.
+  - Sviluppo di backend o frontend in locale: `docker compose up -d --wait mysql mosquitto`.
+- `README.md` (radice) — panoramica breve e avvio; tenerlo corto.
 - Comandi PlatformIO: vedi `partybox-ard/PIO.md` (`pio` sta in `~/.platformio/penv/bin`).
 
 ## Convenzioni

@@ -6,3 +6,8 @@ partybox-ard/*/include/config.h
 
 # Impostazioni locali di Claude Code
 .claude/settings.local.json
+
+# Dati dei container (compose.yaml): si versiona solo la config di Mosquitto
+docker/mysql/
+docker/mosquitto/data/
+docker/mosquitto/log/

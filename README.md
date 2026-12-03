@@ -1,0 +1,48 @@
+# Partybox
+
+Etilometro IoT con classifica live. Ci si registra con una card NFC, la si appoggia sul lettore,
+si soffia nel sensore e il valore compare subito nella leaderboard web.
+
+| Cartella | Cosa |
+|----------|------|
+| `partybox-ard/` | Firmware Arduino (Portenta H7): `nfcscanner` (lettore NFC) e `ethsensor` (sensore etanolo) |
+| `partybox-be/` | Backend Spring Boot: login con la card, misure, classifica |
+| `partybox-fe/` | Frontend React: classifica live e registrazione card |
+| `partybox-sim/` | Simulatori CLI degli Arduino, per provare tutto senza hardware |
+
+Gli Arduino parlano col backend via MQTT, il frontend via WebSocket e SSE. Specifiche complete in
+[`PROJECT_SPECS.md`](PROJECT_SPECS.md).
+
+## Avvio
+
+Serve Docker.
+
+```bash
+docker compose up -d --build --wait
+```
+
+- Frontend: http://localhost:5173
+- Backend: http://localhost:8080 (`/actuator/health`)
+- Broker MQTT: `localhost:1883` · MySQL: `localhost:3306`
+
+Stop: `docker compose down`. I dati restano in `docker/`.
+
+## Provare senza Arduino
+
+In due terminali:
+
+```bash
+npm --prefix partybox-sim install
+npm --prefix partybox-sim run reader   # lettore NFC
+npm --prefix partybox-sim run sensor   # etilometro
+```
+
+1. **Registrazione**: compila il form nel frontend, poi nel reader `scan 04C0FFEE`.
+2. **Misura**: nel reader `scan 04C0FFEE` di nuovo; il sensore risponde in ~3 s e la classifica si aggiorna.
+
+## Firmware
+
+```bash
+cp partybox-ard/ethsensor/include/config.example.h partybox-ard/ethsensor/include/config.h   # WiFi e broker
+pio run -d partybox-ard/ethsensor -t upload
+```
