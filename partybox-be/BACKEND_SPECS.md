@@ -18,7 +18,7 @@ alla volta. Ogni capitolo è autonomo, compila, ha i suoi test e lascia il backe
 | 3 | Messaggistica MQTT tipizzata (inbound + outbound) | ✅ fatto |
 | 4 | Macchina a stati del sistema + status ai dispositivi | ✅ fatto |
 | 5 | Leaderboard e API di lettura | ✅ fatto |
-| 6 | Flusso di misurazione | ⬜ |
+| 6 | Flusso di misurazione | ✅ fatto |
 | 7 | Signup con SSE | ⬜ |
 | 8 | WebSocket verso il FE | ⬜ |
 | 9 | Rifiniture (CORS, health, logging) | ⬜ |
@@ -421,30 +421,33 @@ Obiettivo: classifica calcolata dal DB ed esposta via REST.
 - Unit test del ranking con parità.
 - `@WebMvcTest` dei due endpoint.
 
-## Capitolo 6 — Flusso di misurazione
+## Capitolo 6 — Flusso di misurazione ✅
 
 Obiettivo: PROJECT_SPECS §3.1 end-to-end.
 
 **`MeasurementService`**:
 - `void onCardScanned(String rawUid)` (chiamato dall'handler di `nfc/scan`):
-  1. Normalizza l'UID e cerca l'utente.
-  2. Se lo stato non è `IDLE`: pubblica `ScanRejectedEvent(BUSY)` e termina **senza** lanciare
-     eccezioni (è un caso previsto, non un errore).
+  1. Normalizza l'UID (`InvalidDeviceMessageException` se malformato: scartato dal dispatcher).
+  2. Se lo stato non è `IDLE`: pubblica `ScanRejectedEvent(currentPhase)` e termina **senza** lanciare
+     eccezioni (è un caso previsto, non un errore). Il controllo avviene prima della ricerca sul DB.
   3. Se la card non è registrata: pubblica `UnknownCardScannedEvent(uid)` e termina.
-  4. Altrimenti chiama `beginMeasurement(userId, "Nome Cognome")` e pubblica `MeasurementStartedEvent(requestId,
-     user)`. Se `beginMeasurement` lancia `SystemBusyException` (corsa con un altro scan), si
+  4. Altrimenti chiama `beginMeasurement(user.id(), user.fullName())` e pubblica
+     `MeasurementStartedEvent(requestId, user)`. Se `beginMeasurement` lancia `SystemBusyException` (corsa con un altro scan), si
      comporta come al punto 2.
 - `void onMeasureResult(MeasureResultMessage msg)` (`@Transactional`, handler di
   `measure/result`):
   - Verifica che `request_id` e `user_id` corrispondano alla misura in corso; altrimenti log WARN e
     scarto (risultato tardivo o duplicato).
-  - Valida `value_mv` nell'intervallo 0–3300 (fondo scala dell'ADC a 3.3V).
-  - Salva la `Measurement`, chiama `complete(requestId)` e pubblica
-    `MeasurementCompletedEvent(user, valueMv)`.
+  - Chiama `complete(requestId)` **prima** di salvare: se il timeout è scattato nel frattempo
+    (`StaleRequestException`) il risultato viene scartato e non si salva nulla.
+  - Valida `value_mv` nell'intervallo 0–3300 (fondo scala dell'ADC a 3.3V). Fuori range: la misura si
+    chiude subito con `MeasurementFailedEvent(INVALID_VALUE)`, senza aspettare il timeout.
+  - Salva la `Measurement` e pubblica `MeasurementCompletedEvent(requestId, user, valueMv)`.
 - Timeout misura: su `SystemStateChangedEvent` con `reason = EXPIRED` e fase precedente `MEASURING`
-  si pubblica `MeasurementFailedEvent(user, "timeout")`.
+  si pubblica `MeasurementFailedEvent(requestId, user, TIMEOUT)`.
+- `UserDto.fullName()` ("Mario Rossi", `@JsonIgnore`) per display e feedback.
 
-**Listener MQTT in uscita**:
+**Listener MQTT in uscita** (`mqtt/outbound/MeasurementDeviceListener`):
 
 | Evento | Azione |
 |--------|--------|
@@ -460,9 +463,10 @@ Lo status dei LED lo gestisce già il capitolo 4.
 **Definition of done**
 - Unit test del service: card sconosciuta, sistema occupato, happy path, risultato con request_id
   sbagliato, valore fuori range, timeout.
-- Integration test MQTT completo: un client finto A1 pubblica `nfc/scan`, un client finto A2 riceve
-  `measure/request` e risponde con `measure/result`. Verificare la misura sul DB, gli status
-  retained tornati a `IDLE` e il feedback ricevuto da A1.
+- Integration test MQTT completo (`MeasurementFlowIntegrationTests`): un client finto A1 pubblica
+  `nfc/scan`, un client finto A2 riceve `measure/request` e risponde con `measure/result`. Verificare
+  la misura sul DB, gli status retained tornati a `IDLE` e il feedback ricevuto da A1. Più i casi
+  card sconosciuta (`ERROR`/`card_unknown`) e secondo scan durante la misura (`BUSY`).
 
 ## Capitolo 7 — Signup con SSE
 
@@ -561,11 +565,11 @@ senza librerie, e non servono destinazioni multiple.
 | Evento | Pubblicato da | Ascoltato da |
 |--------|---------------|--------------|
 | `SystemStateChangedEvent(previous, current, reason)` | `SystemStateService` | `DeviceStatusListener` (MQTT), `MeasurementService` / `SignupService` (scadenze), WS |
-| `ScanRejectedEvent(reason)` | `MeasurementService` | MQTT feedback |
+| `ScanRejectedEvent(currentPhase)` | `MeasurementService` | MQTT feedback |
 | `UnknownCardScannedEvent(uid)` | `MeasurementService` | MQTT feedback, WS |
 | `MeasurementStartedEvent(requestId, user)` | `MeasurementService` | MQTT request + feedback, WS |
-| `MeasurementCompletedEvent(user, valueMv)` | `MeasurementService` | WS (after commit) |
-| `MeasurementFailedEvent(user, reason)` | `MeasurementService` | WS |
+| `MeasurementCompletedEvent(requestId, user, valueMv)` | `MeasurementService` | WS (after commit) |
+| `MeasurementFailedEvent(requestId, user, reason)` (`timeout` / `invalid_value`) | `MeasurementService` | WS |
 | `SignupCompletedEvent(requestId, user)` | `SignupService` | SSE, MQTT feedback |
 | `SignupFailedEvent(requestId, reason)` | `SignupService` | SSE, MQTT feedback |
 | `SignupExpiredEvent(requestId)` | `SignupService` | SSE, MQTT feedback |

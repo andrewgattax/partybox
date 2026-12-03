@@ -2,17 +2,17 @@ package ch.usi.partyboxbe.mqtt.inbound;
 
 import ch.usi.partyboxbe.dto.mqtt.NfcScanMessage;
 import ch.usi.partyboxbe.mqtt.MqttProperties;
+import ch.usi.partyboxbe.service.MeasurementService;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
-/** {@code nfc/scan}: login con la card. Da collegare a MeasurementService (capitolo 6). */
-@Slf4j
+/** {@code nfc/scan}: login con la card e avvio della misura. */
 @Component
 @RequiredArgsConstructor
 public class NfcScanHandler implements InboundMessageHandler<NfcScanMessage> {
 
     private final MqttProperties props;
+    private final MeasurementService measurementService;
 
     @Override
     public String topic() {
@@ -26,6 +26,6 @@ public class NfcScanHandler implements InboundMessageHandler<NfcScanMessage> {
 
     @Override
     public void handle(NfcScanMessage message) {
-        log.info("[MQTT] Scan card {} (login non ancora implementato)", message.uid());
+        measurementService.onCardScanned(message.uid());
     }
 }

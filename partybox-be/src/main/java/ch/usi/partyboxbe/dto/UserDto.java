@@ -1,6 +1,7 @@
 package ch.usi.partyboxbe.dto;
 
 import ch.usi.partyboxbe.model.User;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.time.Instant;
 
 /**
@@ -11,5 +12,11 @@ public record UserDto(long id, String firstName, String lastName, Instant create
 
     public static UserDto from(User user) {
         return new UserDto(user.getId(), user.getFirstName(), user.getLastName(), user.getCreatedAt());
+    }
+
+    /** Nome da mostrare su display e feedback, es. "Mario Rossi". */
+    @JsonIgnore
+    public String fullName() {
+        return firstName + " " + lastName;
     }
 }
