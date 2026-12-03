@@ -14,7 +14,7 @@ alla volta. Ogni capitolo è autonomo, compila, ha i suoi test e lascia il backe
 |---|----------|-------|
 | 0 | Infrastruttura di base (compose, entity, MQTT grezzo) | ✅ fatto |
 | 1 | Fondamenta: package, configurazione, JSON, exception handling | ✅ fatto |
-| 2 | Utenti: dominio, validazione, repository | ⬜ |
+| 2 | Utenti: dominio, validazione, repository | ✅ fatto |
 | 3 | Messaggistica MQTT tipizzata (inbound + outbound) | ⬜ |
 | 4 | Macchina a stati del sistema + status ai dispositivi | ⬜ |
 | 5 | Leaderboard e API di lettura | ⬜ |
@@ -216,7 +216,9 @@ Il dispatcher in ingresso è un confine, quindi:
 - **Unit test** dei service con Mockito (repository e `ApplicationEventPublisher` mockati), senza
   Spring. Coprono transizioni di stato, eccezioni ed eventi pubblicati.
 - **Slice test**: `@WebMvcTest` per i controller (service mockati), che verificano gli status e il
-  formato `ProblemDetail`. `@DataJpaTest` per le query custom.
+  formato `ProblemDetail`. `@DataJpaTest` per le query custom, con
+  `@AutoConfigureTestDatabase(replace = NONE)`: gira sul MySQL di compose (non c'è un DB in memoria),
+  così si testa lo schema reale.
 - **Integration test** (`@SpringBootTest`) contro lo stack di `compose.yaml` per i flussi end-to-end
   MQTT. Gli eventi si verificano con `@RecordApplicationEvents`.
 - I timeout nei test si accorciano via property (es. `partybox.signup.timeout=1s`).
@@ -267,11 +269,11 @@ Obiettivo: lo scheletro su cui si appoggiano tutti gli altri capitoli.
   esponga il messaggio interno.
 - Le property `partybox.*` si caricano e una durata non valida fa fallire l'avvio.
 
-## Capitolo 2 — Utenti
+## Capitolo 2 — Utenti ✅
 
 Obiettivo: registrazione e ricerca degli utenti, senza MQTT.
 
-- **Normalizzazione UID** (`CardUid` value object o utility statica in `model/`): rimuove spazi, `:`
+- **Normalizzazione UID**: value object `model/CardUid` (`CardUid.of(raw)`). Rimuove spazi, `:`
   e `-`, converte in maiuscolo e valida `^[0-9A-F]{8}([0-9A-F]{6}){0,2}$` (UID da 4, 7 o 10 byte).
   Un UID non valido lancia `InvalidDeviceMessageException`.
 - **`UserService`**:
@@ -280,13 +282,16 @@ Obiettivo: registrazione e ricerca degli utenti, senza MQTT.
     `DataIntegrityViolationException`.
   - `Optional<UserDto> findByCard(String rawUid)`.
   - `UserDto getById(long id)`: `UserNotFoundException` se non esiste.
-- **`UserDto`**: `id, first_name, last_name, created_at`. Lo UID **non** si espone al FE.
-- Validazione nomi (usata dal DTO di signup del capitolo 7): `@NotBlank`, `@Size(max = 100)`.
+- **`UserDto`** (`dto/`, condiviso da API ed eventi): `id, first_name, last_name, created_at`. Lo UID
+  **non** si espone al FE.
+- Validazione nomi: annotazione composta `dto/validation/@PersonName` (`@NotBlank` + `@Size(max = 100)`),
+  da usare nel DTO di signup del capitolo 7. `UserService` non rivalida, ma fa il trim.
 
 **Definition of done**
 - Unit test: normalizzazione (casi validi e non validi), registrazione, duplicato, `getById` su id
   inesistente.
-- `@DataJpaTest`: vincolo di unicità su `card_uid`.
+- `@DataJpaTest` (`repository/RepositoryTests`): vincolo di unicità su `card_uid`, ricerca per card,
+  salvataggio misure. Sostituisce il vecchio `PersistenceIntegrationTests`.
 
 ## Capitolo 3 — Messaggistica MQTT tipizzata
 
