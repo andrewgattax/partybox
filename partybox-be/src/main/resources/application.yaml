@@ -1,0 +1,69 @@
+spring:
+  application:
+    name: partybox-be
+
+  # Profilo di sviluppo attivo se non ne viene indicato un altro (SPRING_PROFILES_ACTIVE)
+  profiles:
+    default: dev
+
+  # JSON in snake_case ovunque (REST, SSE, MQTT, WebSocket); date ISO-8601 (default di Jackson 3)
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+    deserialization:
+      # i firmware possono aggiungere campi senza rompere il backend
+      fail-on-unknown-properties: false
+
+  # Errori REST come application/problem+json (RFC 9457), vedi exception/GlobalExceptionHandler
+  mvc:
+    problemdetails:
+      enabled: true
+
+  # MySQL avviato da compose.yaml (credenziali di sviluppo, sovrascrivibili via env)
+  datasource:
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:partybox}
+    username: ${DB_USER:partybox}
+    password: ${DB_PASSWORD:partybox}
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      # Schema generato dalle entity JPA (model/). Per lo sviluppo: aggiorna senza cancellare i dati.
+      ddl-auto: update
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+
+# Actuator: solo /actuator/health, con lo stato dei componenti (db, mqtt, ...) ma senza dettagli
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-components: always
+      show-details: never
+
+partybox:
+  signup:
+    timeout: 30s
+    heartbeat: 5s
+  measurement:
+    timeout: 15s
+  cors:
+    allowed-origins:
+      - http://localhost:5173
+
+  mqtt:
+    broker-url: ${MQTT_BROKER_URL:tcp://localhost:1883}
+    client-id: ${MQTT_CLIENT_ID:partybox-be}
+    qos: 1
+    topics:
+      nfc-scan: alcolbox/nfc/scan
+      nfc-signup: alcolbox/nfc/signup
+      nfc-status: alcolbox/nfc/status
+      nfc-feedback: alcolbox/nfc/feedback
+      measure-request: alcolbox/measure/request
+      measure-result: alcolbox/measure/result
+      sensor-status: alcolbox/sensor/status

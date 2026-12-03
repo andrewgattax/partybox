@@ -1,0 +1,607 @@
+# BACKEND_SPECS — partybox-be
+
+Specifiche di implementazione del backend. Il **cosa** (workflow, contratti MQTT/SSE/WebSocket)
+è in [`../PROJECT_SPECS.md`](../PROJECT_SPECS.md); questo documento definisce il **come**:
+architettura, regole di layering, gestione errori e un piano in **capitoli** da implementare uno
+alla volta. Ogni capitolo è autonomo, compila, ha i suoi test e lascia il backend funzionante.
+
+> Regola: se un capitolo richiede di cambiare un contratto esterno (MQTT, REST, SSE, WS),
+> aggiornare prima `PROJECT_SPECS.md`, poi questo documento, poi il codice.
+
+## Stato dei capitoli
+
+| # | Capitolo | Stato |
+|---|----------|-------|
+| 0 | Infrastruttura di base (compose, entity, MQTT grezzo) | ✅ fatto |
+| 1 | Fondamenta: package, configurazione, JSON, exception handling | ✅ fatto |
+| 2 | Utenti: dominio, validazione, repository | ✅ fatto |
+| 3 | Messaggistica MQTT tipizzata (inbound + outbound) | ✅ fatto |
+| 4 | Macchina a stati del sistema + status ai dispositivi | ✅ fatto |
+| 5 | Leaderboard e API di lettura | ✅ fatto |
+| 6 | Flusso di misurazione | ✅ fatto |
+| 7 | Signup con SSE | ✅ fatto |
+| 8 | WebSocket verso il FE | ✅ fatto |
+| 9 | Rifiniture (CORS, health, logging) | ✅ fatto |
+
+---
+
+# Parte A — Architettura e regole
+
+## A.1 Layering
+
+```
+        ┌─────────────────────────┐      ┌─────────────────────────┐
+ HTTP → │ controller/             │      │ mqtt/inbound/           │ ← MQTT
+        │ (REST, SSE)             │      │ (parsing messaggi)      │
+        └───────────┬─────────────┘      └────────────┬────────────┘
+                    │  DTO                            │  DTO
+                    ▼                                 ▼
+        ┌──────────────────────────────────────────────────────────┐
+        │ service/   logica di dominio, transazioni, stato,        │
+        │            eccezioni di dominio, pubblica eventi         │
+        └───────────┬──────────────────────────────┬───────────────┘
+                    │ entity                       │ ApplicationEvent
+                    ▼                              ▼
+        ┌─────────────────────────┐   ┌───────────────────────────────┐
+        │ repository/ (JPA)       │   │ listener in mqtt/outbound/,   │
+        └─────────────────────────┘   │ websocket/, controller/sse    │
+                                      └───────────────────────────────┘
+```
+
+Responsabilità di ogni strato. Le regole sono vincolanti, non suggerimenti.
+
+**Controller** (`controller/`): adattatori HTTP.
+- Ricevono e validano i DTO di richiesta (`@Valid`), chiamano **un** metodo di service, restituiscono
+  un DTO di risposta.
+- Non accedono ai repository, non contengono logica di dominio, non hanno `try/catch`: le eccezioni
+  salgono fino al `GlobalExceptionHandler`.
+- Non vedono mai entity JPA.
+
+**Adattatori MQTT in ingresso** (`mqtt/inbound/`): sono i "controller" del lato MQTT.
+- Deserializzano il payload JSON nel DTO del topic, lo validano e chiamano il service giusto.
+- Nessuna logica di dominio.
+- Il dispatcher cattura **tutte** le eccezioni: un messaggio sbagliato non deve mai far cadere il
+  thread del client Paho (vedi A.3).
+
+**Service** (`service/`): l'unico posto con logica di dominio.
+- Gestiscono le transazioni (`@Transactional` solo qui) e la macchina a stati.
+- Lanciano eccezioni di dominio (A.3).
+- Restituiscono DTO o tipi di dominio, **non entity**, a controller e adattatori.
+- Non conoscono HTTP, MQTT né WebSocket. Comunicano verso l'esterno pubblicando **eventi di dominio**
+  (`ApplicationEventPublisher`).
+- Possono chiamare altri service e i repository.
+
+**Repository** (`repository/`): solo Spring Data.
+- Interfacce `JpaRepository`, query derivate o `@Query` JPQL, proiezioni.
+- Nessuna logica, nessuna validazione.
+
+**Adattatori in uscita** (`mqtt/outbound/`, `websocket/`, emitter SSE): ascoltano gli eventi di
+dominio (`@EventListener` / `@TransactionalEventListener`) e li traducono nel protocollo.
+- Un service non sa se un evento finisce su MQTT, WebSocket o entrambi.
+- Ogni capitolo si testa verificando gli eventi pubblicati, senza broker né browser.
+
+## A.2 Struttura dei package
+
+```
+ch.usi.partyboxbe
+├── config/            PartyboxProperties, JacksonConfig, WebConfig, SchedulingConfig
+├── controller/        REST + SSE (SignupController, LeaderboardController, StatusController)
+├── dto/               record di richiesta/risposta e payload MQTT/WS
+│   ├── api/           DTO REST/SSE
+│   ├── mqtt/          payload MQTT (un record per topic)
+│   └── ws/            messaggi WebSocket
+├── event/             eventi di dominio (record)
+├── exception/         ErrorCode, PartyboxException e sottoclassi, GlobalExceptionHandler
+├── model/             entity JPA + tipi di dominio (SystemState, Phase)
+├── repository/        Spring Data JPA
+├── service/           UserService, SystemStateService, MeasurementService, SignupService, LeaderboardService
+├── mqtt/
+│   ├── MqttConfig, MqttGateway, MqttProperties   (esistenti)
+│   ├── inbound/       MqttInboundDispatcher + handler per topic
+│   └── outbound/      DevicePublisher (listener eventi → topic)
+└── websocket/         WebSocketConfig, LeaderboardWebSocketHandler, sessioni e broadcast
+```
+
+Convenzioni:
+- **DTO come `record`**. Le conversioni entity → DTO stanno in metodi statici `from(...)` del record
+  (es. `UserDto.from(User)`). Niente librerie di mapping.
+- **JSON in `snake_case`** ovunque (REST, SSE, MQTT, WS), configurato globalmente in Jackson. I nomi
+  Java restano in camelCase.
+- **Tempi**: `Instant` in UTC, serializzati in ISO-8601.
+- **Lombok** solo su entity (`@Getter @Setter @NoArgsConstructor`) e per `@Slf4j` /
+  `@RequiredArgsConstructor`. Niente `@Data` sulle entity.
+- **Dependency injection solo via costruttore** (`@RequiredArgsConstructor` + campi `final`).
+- Commenti e log in italiano, come nel resto del progetto.
+
+## A.3 Gestione degli errori
+
+### Gerarchia delle eccezioni
+
+```java
+public enum ErrorCode {
+    VALIDATION_FAILED      (HttpStatus.BAD_REQUEST,    "Dati non validi"),
+    MALFORMED_REQUEST      (HttpStatus.BAD_REQUEST,    "Richiesta malformata"),
+    USER_NOT_FOUND         (HttpStatus.NOT_FOUND,      "Utente non trovato"),
+    CARD_NOT_REGISTERED    (HttpStatus.NOT_FOUND,      "Card non registrata"),
+    CARD_ALREADY_REGISTERED(HttpStatus.CONFLICT,       "Card già registrata"),
+    SYSTEM_BUSY            (HttpStatus.CONFLICT,       "Sistema occupato"),
+    STALE_REQUEST          (HttpStatus.CONFLICT,       "Richiesta scaduta o non più valida"),
+    INVALID_DEVICE_MESSAGE (HttpStatus.BAD_REQUEST,    "Messaggio dispositivo non valido"),
+    INTERNAL_ERROR         (HttpStatus.INTERNAL_SERVER_ERROR, "Errore interno");
+    // + getter status(), defaultMessage(), e il codice in snake_case per il JSON
+}
+
+public abstract class PartyboxException extends RuntimeException {
+    private final ErrorCode code;
+    // costruttori (code, detail) e (code, detail, cause)
+}
+```
+
+Sottoclassi concrete, una per caso di dominio, con un messaggio parlante:
+
+| Eccezione | ErrorCode | Lanciata da |
+|-----------|-----------|-------------|
+| `UserNotFoundException` | `USER_NOT_FOUND` | `UserService` |
+| `CardNotRegisteredException` | `CARD_NOT_REGISTERED` | `MeasurementService` (login) |
+| `CardAlreadyRegisteredException` | `CARD_ALREADY_REGISTERED` | `UserService` (signup) |
+| `SystemBusyException` | `SYSTEM_BUSY` | `SystemStateService` |
+| `StaleRequestException` | `STALE_REQUEST` | `SystemStateService` (request_id non corrente) |
+| `InvalidDeviceMessageException` | `INVALID_DEVICE_MESSAGE` | `mqtt/inbound` (JSON o campi non validi) |
+
+Regole:
+- Le eccezioni si lanciano nei **service** (e nel parsing degli adattatori). Non si catturano per
+  riconvertirle in altre eccezioni senza aggiungere informazione.
+- Mai `catch (Exception e)` silenziosi. L'unico `catch` generico ammesso è nei confini
+  (`GlobalExceptionHandler`, `MqttInboundDispatcher`, callback SSE), e deve loggare.
+- `DataIntegrityViolationException` su `card_uid` (doppio signup concorrente) viene convertita in
+  `CardAlreadyRegisteredException` **nel service**.
+
+### Errori HTTP: `ProblemDetail` (RFC 9457)
+
+`GlobalExceptionHandler` (`@RestControllerAdvice`, estende `ResponseEntityExceptionHandler`) produce
+sempre `application/problem+json`. Tutte le risposte passano da `handleExceptionInternal`, che aggiunge
+`code`, `timestamp` e `instance` (il path della richiesta, che Spring non imposta da solo):
+
+```json
+{
+  "type": "about:blank",
+  "title": "Sistema occupato",
+  "status": 409,
+  "detail": "Misura in corso, riprova tra qualche secondo",
+  "instance": "/api/signup",
+  "code": "system_busy",
+  "timestamp": "2026-12-03T21:00:00Z"
+}
+```
+
+Errori di validazione: stessa forma con `code: "validation_failed"` e la lista dei campi:
+
+```json
+{ "...": "...", "code": "validation_failed",
+  "errors": [ { "field": "first_name", "message": "non deve essere vuoto" } ] }
+```
+
+Mappature:
+
+| Sorgente | Status | `code` |
+|----------|--------|--------|
+| `PartyboxException` | `ErrorCode.status` | `ErrorCode` |
+| `MethodArgumentNotValidException`, `ConstraintViolationException` | 400 | `validation_failed` (+ `errors`) |
+| `HttpMessageNotReadableException` (JSON rotto) | 400 | `malformed_request` |
+| Eccezioni MVC standard (404 route, 405, 415...) | quello standard | derivato dallo status |
+| Qualsiasi altra `Exception` | 500 | `internal_error`; logga stacktrace a ERROR, il `detail` **non** espone il messaggio interno |
+
+Log: `PartyboxException` a WARN senza stacktrace, errori 5xx a ERROR con stacktrace.
+
+**Attenzione con SSE**: `POST /api/signup` produce `text/event-stream`. Gli errori che avvengono
+**prima** di aprire lo stream (validazione, `SYSTEM_BUSY`) devono comunque uscire come
+`application/problem+json`. Il FE manda `Accept: text/event-stream, application/problem+json`, e
+l'handler imposta esplicitamente il content type della risposta. Gli errori **dopo** l'apertura
+dello stream diventano l'evento SSE `failed`.
+
+### Errori MQTT
+
+Il dispatcher in ingresso è un confine, quindi:
+- `InvalidDeviceMessageException` (JSON non valido, campi mancanti, UID malformato): log WARN con
+  topic e payload, messaggio scartato.
+- `PartyboxException` di dominio: log WARN. L'eventuale feedback al dispositivo (es. `card_unknown`,
+  `busy`) **non** si fa nel `catch`: il service pubblica un evento di dominio prima di lanciare,
+  oppure gestisce il caso senza lanciare (vedi capitolo 6).
+- Qualsiasi altra eccezione: log ERROR con stacktrace, messaggio scartato. Il client Paho resta vivo.
+- Gli errori di pubblicazione in uscita vanno su `mqttErrorChannel` (error channel del gateway) e
+  vengono loggati da `MqttErrorLogger`; il chiamante non riceve l'eccezione.
+
+## A.4 Test
+
+- **Unit test** dei service con Mockito (repository e `ApplicationEventPublisher` mockati), senza
+  Spring. Coprono transizioni di stato, eccezioni ed eventi pubblicati.
+- **Slice test**: `@WebMvcTest` per i controller (service mockati), che verificano gli status e il
+  formato `ProblemDetail`. `@DataJpaTest` per le query custom, con
+  `@AutoConfigureTestDatabase(replace = NONE)`: gira sul MySQL di compose (non c'è un DB in memoria),
+  così si testa lo schema reale.
+- **Integration test** (`@SpringBootTest`) contro lo stack di `compose.yaml` per i flussi end-to-end
+  MQTT. Gli eventi si verificano con `@RecordApplicationEvents`.
+- I timeout nei test si accorciano via property (es. `partybox.signup.timeout=1s`).
+- Ogni `@SpringBootTest` si connette a MQTT con lo stesso client id e agli stessi topic: le classi
+  di test che caricano il contesto completo usano `@DirtiesContext`, così c'è un solo backend
+  connesso alla volta e nessun messaggio viene gestito due volte.
+- Ogni capitolo termina con `./mvnw test` verde.
+
+---
+
+# Parte B — Capitoli
+
+## Capitolo 0 — Infrastruttura di base ✅
+
+Già fatto: `compose.yaml` (MySQL 8.4 + Mosquitto 2), entity `User` e `Measurement`,
+`UserRepository`/`MeasurementRepository`, `MqttConfig`, `MqttGateway`, `MqttInboundListener` (solo
+log), test di integrazione su persistenza e round trip MQTT.
+
+## Capitolo 1 — Fondamenta ✅
+
+Obiettivo: lo scheletro su cui si appoggiano tutti gli altri capitoli.
+
+1. **Package** come da A.2. I package si creano quando servono: in questo capitolo `config/` ed
+   `exception/`; `controller/`, `dto/`, `event/` e `service/` arrivano con i capitoli successivi.
+2. **`PartyboxProperties`** (`@ConfigurationProperties("partybox")`, record validato con
+   `@Validated`):
+   ```yaml
+   partybox:
+     signup:
+       timeout: 30s
+     measurement:
+       timeout: 15s
+     cors:
+       allowed-origins: http://localhost:5173
+   ```
+   `MqttProperties` resta separato sotto `partybox.mqtt`.
+3. **Jackson**: `snake_case` globale, date ISO-8601, `FAIL_ON_UNKNOWN_PROPERTIES = false` (i firmware
+   potranno aggiungere campi).
+4. **Exception handling**: `ErrorCode`, `PartyboxException` e le sottoclassi della tabella in A.3,
+   `GlobalExceptionHandler`. Abilitare `spring.mvc.problemdetails.enabled=true`.
+5. **`SchedulingConfig`**: un `ThreadPoolTaskScheduler` dedicato (pool 2, prefisso `partybox-timer-`)
+   per i timeout dei capitoli 4, 6 e 7. Bean con nome `partyboxTimeoutScheduler`
+   (`SchedulingConfig.TIMEOUT_SCHEDULER`), separato dal `taskScheduler` di Spring Integration: va
+   iniettato con `@Qualifier`.
+6. Logging: livello `ch.usi.partyboxbe=DEBUG` nel profilo `dev` (`application-dev.yaml`), attivo di
+   default (`spring.profiles.default: dev`).
+
+**Definition of done**
+- `@WebMvcTest` con un controller di test che lancia ogni tipo di eccezione: verificare status,
+  `content-type: application/problem+json`, `code`, `errors` per la validazione, e che un 500 non
+  esponga il messaggio interno.
+- Le property `partybox.*` si caricano e una durata non valida fa fallire l'avvio.
+
+## Capitolo 2 — Utenti ✅
+
+Obiettivo: registrazione e ricerca degli utenti, senza MQTT.
+
+- **Normalizzazione UID**: value object `model/CardUid` (`CardUid.of(raw)`). Rimuove spazi, `:`
+  e `-`, converte in maiuscolo e valida `^[0-9A-F]{8}([0-9A-F]{6}){0,2}$` (UID da 4, 7 o 10 byte).
+  Un UID non valido lancia `InvalidDeviceMessageException`.
+- **`UserService`**:
+  - `UserDto register(String firstName, String lastName, String rawUid)`: trim dei nomi, UID
+    normalizzato, `CardAlreadyRegisteredException` se esiste già. Gestisce anche la corsa via
+    `DataIntegrityViolationException`.
+  - `Optional<UserDto> findByCard(String rawUid)`.
+  - `UserDto getById(long id)`: `UserNotFoundException` se non esiste.
+- **`UserDto`** (`dto/`, condiviso da API ed eventi): `id, first_name, last_name, created_at`. Lo UID
+  **non** si espone al FE.
+- Validazione nomi: annotazione composta `dto/validation/@PersonName` (`@NotBlank` + `@Size(max = 100)`),
+  da usare nel DTO di signup del capitolo 7. `UserService` non rivalida, ma fa il trim.
+
+**Definition of done**
+- Unit test: normalizzazione (casi validi e non validi), registrazione, duplicato, `getById` su id
+  inesistente.
+- `@DataJpaTest` (`repository/RepositoryTests`): vincolo di unicità su `card_uid`, ricerca per card,
+  salvataggio misure. Sostituisce il vecchio `PersistenceIntegrationTests`.
+
+## Capitolo 3 — Messaggistica MQTT tipizzata ✅
+
+Obiettivo: niente più stringhe grezze; ogni topic ha il suo DTO, il suo handler e il suo metodo di
+pubblicazione.
+
+**Payload** (`dto/mqtt/`), uno per topic come in PROJECT_SPECS §5:
+`NfcScanMessage(uid)`, `NfcSignupMessage(uid, requestId)`, `MeasureResultMessage(userId, requestId,
+valueMv)`, `NfcStatusMessage(state, requestId?, expiresInS?)`, `NfcFeedbackMessage(result, reason?,
+name?)`, `MeasureRequestMessage(userId, requestId)`, `SensorStatusMessage(state, userId?, name?)`.
+I campi null **non** si serializzano (`@JsonInclude(NON_NULL)`), così i payload restano piccoli per
+gli Arduino. Stati e risultati sono enum annidati nei record (`NfcStatusMessage.State`,
+`NfcFeedbackMessage.Result`/`Reason`, `SensorStatusMessage.State`), con factory statiche (`idle()`,
+`signup(...)`, `ok(name)`, `error(reason)`...). `Reason` si serializza in snake_case (`card_unknown`).
+I DTO in ingresso validano solo la presenza dei campi; i controlli di dominio (UID, range) restano
+nei service.
+
+**Ingresso** (`mqtt/inbound/`):
+- `MqttInboundDispatcher` sostituisce `MqttInboundListener`. Legge `RECEIVED_TOPIC`, sceglie l'handler
+  dalla mappa topic → handler, deserializza, valida (Bean Validation sul record) e chiama l'handler.
+  Applica le regole di A.3.
+- Interfaccia `InboundMessageHandler<T>` con `String topic()`, `Class<T> payloadType()` e
+  `void handle(T message)`. Un'implementazione per topic in ingresso; ognuna chiama un solo metodo
+  di service. In questo capitolo gli handler possono essere stub che loggano: i service arrivano nei
+  capitoli 6 e 7.
+
+**Uscita** (`mqtt/outbound/`):
+- `DevicePublisher` incapsula `MqttGateway` e la serializzazione JSON: `publishNfcStatus(...)`
+  (retained), `publishSensorStatus(...)` (retained), `publishNfcFeedback(...)`,
+  `publishMeasureRequest(...)`.
+- È l'unica classe che conosce i nomi dei topic in uscita e il flag retained.
+- Nei capitoli successivi verrà chiamato **solo** dai listener degli eventi di dominio.
+- Usa il `JsonMapper` di Spring, quindi la stessa configurazione JSON di REST e WebSocket.
+- `MqttGateway` ha `errorChannel = "mqttErrorChannel"`: un publish fallito viene loggato da
+  `MqttErrorLogger` e **non** arriva al chiamante (le notifiche ai dispositivi sono best-effort).
+  `MqttErrorLogger` logga anche `MqttConnectionFailedEvent`.
+
+**Definition of done**
+- Unit test del dispatcher: JSON valido instradato all'handler giusto; JSON rotto, campo mancante e
+  topic sconosciuto scartati senza eccezioni propagate; un'eccezione dell'handler viene contenuta.
+- Integration test: un client Paho pubblica su `nfc/scan` e l'handler riceve il DTO; `DevicePublisher`
+  pubblica uno status retained che un client in ritardo riceve.
+
+## Capitolo 4 — Macchina a stati del sistema ✅
+
+Obiettivo: un'unica fonte di verità sullo stato (PROJECT_SPECS §4), thread-safe, con timeout.
+
+**Modello** (`model/`):
+```java
+public enum Phase { IDLE, SIGNUP, MEASURING }
+
+public record SystemState(Phase phase, UUID requestId, Long userId, String userName, Instant expiresAt) {
+    static SystemState idle() { ... }
+    static SystemState signup(UUID requestId, Instant expiresAt) { ... }
+    static SystemState measuring(UUID requestId, long userId, String userName, Instant expiresAt) { ... }
+}
+```
+
+`userName` ("Mario Rossi") serve al display di A2 e ai messaggi WS: così i listener non devono
+rileggere l'utente dal DB. Il tempo viene da un bean `Clock` (`config/TimeConfig`), fissabile nei test.
+
+**`SystemStateService`**:
+- Lo stato corrente sta in un campo protetto da un lock. Ogni transizione è atomica:
+  check-and-set nello stesso blocco critico.
+- Metodi:
+  - `SystemState current()`
+  - `SystemState beginSignup()`: da `IDLE` a `SIGNUP` con un nuovo `requestId` e scadenza
+    `now + signup.timeout`, altrimenti `SystemBusyException`.
+  - `SystemState beginMeasurement(long userId, String userName)`: da `IDLE` a `MEASURING`, altrimenti
+    `SystemBusyException`.
+  - `void complete(UUID requestId)`: torna a `IDLE` **solo** se `requestId` è quello corrente,
+    altrimenti `StaleRequestException`.
+  - `boolean cancel(UUID requestId)`: come `complete`, ma idempotente; ritorna `false` se la
+    richiesta non era più attiva.
+- **Timeout**: entrando in `SIGNUP` o `MEASURING` si programma sul `TaskScheduler` un task che allo
+  scadere chiama `expire(requestId)`. Il `ScheduledFuture` si cancella su `complete`/`cancel`.
+  `expire` su un `requestId` non più corrente non fa nulla. Questo protegge dalla corsa
+  timeout/completamento.
+- Ogni transizione pubblica `SystemStateChangedEvent(previous, current, reason)`. `reason` è uno tra
+  `STARTED`, `COMPLETED` (operazione conclusa, anche con esito negativo), `CANCELLED`, `EXPIRED`.
+  Helper `event.isExpiryOf(Phase)` per i capitoli 6 e 7.
+- Un'eccezione di un listener durante la scadenza viene loggata nel thread del timer, non persa.
+- Gli eventi si pubblicano **fuori** dal blocco critico.
+
+**Status ai dispositivi** (`mqtt/outbound/DeviceStatusListener`):
+- Su `SystemStateChangedEvent` pubblica lo status retained per A1 e A2, mappando i valori di
+  `Phase`. Pubblica lo stato **corrente** (`SystemStateService.current()`), letto sotto un proprio
+  lock, e non quello dell'evento: gli eventi escono dal lock della macchina a stati e due
+  transizioni ravvicinate possono arrivare in ordine inverso. Così l'ultimo retained sul broker è
+  sempre quello vero.
+
+  | Phase | `nfc/status` | `sensor/status` |
+  |-------|--------------|-----------------|
+  | `IDLE` | `IDLE` | `IDLE` |
+  | `SIGNUP` | `SIGNUP` + `request_id` + `expires_in_s` (arrotondato per eccesso, min 0) | `IDLE` |
+  | `MEASURING` | `BUSY` | `MEASURING` + `user_id` + `name` |
+
+- All'avvio (`ApplicationReadyEvent`) pubblica `IDLE` su entrambi, così un retained rimasto da
+  un'esecuzione precedente non lascia i LED in uno stato sbagliato.
+
+**Definition of done**
+- Unit test con scheduler finto o timeout brevi: tutte le transizioni valide e non valide,
+  `complete` con request_id vecchio, timeout che scatta, timeout che **non** scatta dopo
+  `complete`, `cancel` idempotente.
+- Test di concorrenza: N thread che chiamano `beginMeasurement` insieme e uno solo che riesce.
+- Unit test del listener: mappatura Phase → payload.
+
+## Capitolo 5 — Leaderboard e API di lettura ✅
+
+Obiettivo: classifica calcolata dal DB ed esposta via REST.
+
+- **Query** `MeasurementRepository.findLeaderboard()`: constructor expression JPQL verso il record
+  `repository/LeaderboardRow`, per utente con `max(valueMv)`, `count(m)` e `max(measuredAt)`,
+  ordinata per best value decrescente e poi cognome, nome, id (ordine stabile a pari merito).
+- **`LeaderboardService.getLeaderboard()`** → `LeaderboardDto(entries, generated_at)`, con
+  `LeaderboardEntryDto(rank, user_id, first_name, last_name, best_value_mv, measurements_count,
+  last_measured_at)`. Ranking "standard competition": a pari valore stesso rank (1, 1, 3).
+  Sono inclusi solo gli utenti con almeno una misura.
+- **Controller**:
+  - `GET /api/leaderboard` → `LeaderboardDto`.
+  - `GET /api/status` → `StatusDto(state, user_id?, expires_at?)` da `SystemStateService.current()`
+    (`StatusDto.from(SystemState)`, campi null omessi). Il `request_id` del signup **non** si espone.
+- DTO in `dto/api/`: `LeaderboardDto`, `LeaderboardEntryDto`, `StatusDto`.
+
+**Definition of done**
+- `@DataJpaTest` della query: utenti senza misure esclusi, ordinamento, aggregati.
+- Unit test del ranking con parità.
+- `@WebMvcTest` dei due endpoint.
+
+## Capitolo 6 — Flusso di misurazione ✅
+
+Obiettivo: PROJECT_SPECS §3.1 end-to-end.
+
+**`MeasurementService`**:
+- `void onCardScanned(String rawUid)` (chiamato dall'handler di `nfc/scan`):
+  1. Normalizza l'UID (`InvalidDeviceMessageException` se malformato: scartato dal dispatcher).
+  2. Se lo stato non è `IDLE`: pubblica `ScanRejectedEvent(currentPhase)` e termina **senza** lanciare
+     eccezioni (è un caso previsto, non un errore). Il controllo avviene prima della ricerca sul DB.
+  3. Se la card non è registrata: pubblica `UnknownCardScannedEvent(uid)` e termina.
+  4. Altrimenti chiama `beginMeasurement(user.id(), user.fullName())` e pubblica
+     `MeasurementStartedEvent(requestId, user)`. Se `beginMeasurement` lancia `SystemBusyException` (corsa con un altro scan), si
+     comporta come al punto 2.
+- `void onMeasureResult(MeasureResultMessage msg)` (`@Transactional`, handler di
+  `measure/result`):
+  - Verifica che `request_id` e `user_id` corrispondano alla misura in corso; altrimenti log WARN e
+    scarto (risultato tardivo o duplicato).
+  - Chiama `complete(requestId)` **prima** di salvare: se il timeout è scattato nel frattempo
+    (`StaleRequestException`) il risultato viene scartato e non si salva nulla.
+  - Valida `value_mv` nell'intervallo 0–3300 (fondo scala dell'ADC a 3.3V). Fuori range: la misura si
+    chiude subito con `MeasurementFailedEvent(INVALID_VALUE)`, senza aspettare il timeout.
+  - Salva la `Measurement` e pubblica `MeasurementCompletedEvent(requestId, user, valueMv)`.
+- Timeout misura: su `SystemStateChangedEvent` con `reason = EXPIRED` e fase precedente `MEASURING`
+  si pubblica `MeasurementFailedEvent(requestId, user, TIMEOUT)`.
+- `UserDto.fullName()` ("Mario Rossi", `@JsonIgnore`) per display e feedback.
+
+**Listener MQTT in uscita** (`mqtt/outbound/MeasurementDeviceListener`):
+
+| Evento | Azione |
+|--------|--------|
+| `MeasurementStartedEvent` | `measure/request` ad A2 e feedback `OK` con nome ad A1 |
+| `UnknownCardScannedEvent` | feedback `ERROR` / `card_unknown` |
+| `ScanRejectedEvent` | feedback `BUSY` |
+
+Lo status dei LED lo gestisce già il capitolo 4.
+
+`MeasurementCompletedEvent` va ascoltato con
+`@TransactionalEventListener(phase = AFTER_COMMIT)`: si notifica solo dopo che la misura è sul DB.
+
+**Definition of done**
+- Unit test del service: card sconosciuta, sistema occupato, happy path, risultato con request_id
+  sbagliato, valore fuori range, timeout.
+- Integration test MQTT completo (`MeasurementFlowIntegrationTests`): un client finto A1 pubblica
+  `nfc/scan`, un client finto A2 riceve `measure/request` e risponde con `measure/result`. Verificare
+  la misura sul DB, gli status retained tornati a `IDLE` e il feedback ricevuto da A1. Più i casi
+  card sconosciuta (`ERROR`/`card_unknown`) e secondo scan durante la misura (`BUSY`).
+
+## Capitolo 7 — Signup con SSE ✅
+
+Obiettivo: PROJECT_SPECS §3.2 e §5c.
+
+**`SignupService`**:
+- `SignupTicket start(String firstName, String lastName)`: chiama `beginSignup()` (che può lanciare
+  `SystemBusyException`, poi convertita in 409 dall'handler) e salva in memoria i dati pendenti
+  (`requestId → nome, cognome`). Restituisce `requestId` ed `expiresAt`. `start` e lo scan
+  condividono un lock: uno scan non può arrivare prima che i dati pendenti siano salvati.
+- `void onCardScanned(NfcSignupMessage msg)` (handler di `nfc/signup`):
+  - Normalizza lo UID **prima** di chiudere il signup: uno UID malformato viene scartato e il
+    signup resta aperto (l'utente può riprovare).
+  - Se il `request_id` non è quello corrente: log e scarto (scan tardivo).
+  - Altrimenti chiama `complete(requestId)` (se fallisce per timeout concorrente: scarto), poi
+    `UserService.register(...)`, e pubblica `SignupCompletedEvent(requestId, user)`.
+  - Su `CardAlreadyRegisteredException`: chiama `complete(requestId)` e pubblica
+    `SignupFailedEvent(requestId, ALREADY_REGISTERED)`. L'eccezione si gestisce qui perché è un
+    esito previsto del flusso, non un errore del sistema.
+  - Su qualunque altra eccezione (es. DB giù): pubblica `SignupFailedEvent(requestId, INTERNAL_ERROR)`
+    e rilancia (il dispatcher la logga). Il signup è già chiuso, il client deve comunque avere un esito.
+- `void cancel(UUID requestId)`: idempotente, chiamato quando il client chiude lo stream.
+- Scadenza: su `SystemStateChangedEvent` con `EXPIRED` dalla fase `SIGNUP` si pubblica
+  `SignupExpiredEvent(requestId)`.
+- I dati pendenti si rimuovono in ogni esito: completato, fallito, scaduto, annullato.
+
+**`SignupController`**:
+- `@PostMapping(value = "/api/signup", produces = TEXT_EVENT_STREAM_VALUE)` con body
+  `@Valid SignupRequest(first_name, last_name)`.
+- Chiama `start(...)` **prima** di creare l'emitter. Così validazione e `SYSTEM_BUSY` escono come
+  `ProblemDetail` (vedi A.3).
+- Crea `SseEmitter(timeout = signup.timeout + 5s)`, lo registra in `SignupStreamRegistry`
+  (`requestId → emitter`) e manda subito l'evento `waiting` (payload `SignupTicket`).
+- **Heartbeat**: ogni `partybox.signup.heartbeat` (default 5s) un commento SSE `:ping`. Tomcat si
+  accorge che il client ha chiuso la connessione solo scrivendo: senza heartbeat la chiusura del
+  client non annullerebbe il signup fino alla scadenza.
+- `onCompletion`, `onTimeout` e `onError` dell'emitter: `signupService.cancel(requestId)` e rimozione
+  dal registry.
+
+**`SignupStreamRegistry`** (adattatore in uscita, in `controller/sse/`):
+- Ascolta `SignupCompletedEvent`, `SignupFailedEvent` e `SignupExpiredEvent`, manda il relativo
+  evento SSE (`done`, `failed`, `expired`) e chiude l'emitter (`complete()`).
+- Un errore di `send` o del heartbeat (client già andato) viene loggato a DEBUG e porta
+  all'annullamento.
+
+Feedback ad A1 (`mqtt/outbound/SignupDeviceListener`): `done` → `OK` con il nome, `failed` →
+`ERROR`/`already_registered` (o `ERROR`/`error` per gli errori interni), `expired` → `ERROR`/`expired`.
+
+**Definition of done**
+- Unit test del service: happy path, card già registrata, scan con request_id sbagliato, cancel
+  idempotente, scadenza.
+- `@WebMvcTest`: validazione 400 in `problem+json`; 409 quando il sistema è occupato; stream aperto
+  con evento `waiting` in caso di successo.
+- Integration test (`SignupFlowIntegrationTests`, HTTP reale + client SSE): POST signup, client Paho
+  finto che pubblica su `nfc/signup`, lo stream riceve `done` e l'utente è sul DB. Varianti card già
+  registrata, `expired` (timeout corto), secondo signup → 409 e chiusura del client (stato di nuovo
+  `IDLE` grazie al heartbeat).
+
+## Capitolo 8 — WebSocket verso il FE ✅
+
+Obiettivo: PROJECT_SPECS §5d. WebSocket puro (`TextWebSocketHandler`), non STOMP. Il
+contratto è già "un JSON con campo `type`", il FE React lo consuma con l'API nativa `WebSocket`
+senza librerie, e non servono destinazioni multiple.
+
+- Endpoint `/ws`, `allowedOrigins` da `partybox.cors.allowed-origins`.
+- **`WebSocketSessionRegistry`**: sessioni in un `ConcurrentHashMap`, ognuna avvolta in
+  `ConcurrentWebSocketSessionDecorator` (gli invii arrivano da thread diversi: MQTT, timer, HTTP),
+  con limiti 5s / 512 KB: un client lento viene chiuso invece di rallentare gli altri.
+  `broadcast(WsMessage)` serializza una volta sola e invia a tutti. Le sessioni chiuse o in errore
+  vengono chiuse e rimosse.
+- Alla connessione: snapshot `leaderboard` e `status` alla sola nuova sessione.
+- Il messaggio `status` va costruito da `SystemStateService.current()` e non dall'evento, per lo
+  stesso motivo del `DeviceStatusListener` (capitolo 4).
+- **Messaggi** (`dto/ws/WsMessage`): interfaccia sealed con un record annidato per `type`
+  (`WsLeaderboard`, `WsStatus`, `WsMeasureStarted`, `WsMeasureResult`, `WsMeasureFailed`,
+  `WsCardUnknown`: prefisso `Ws` per non confonderli con i DTO MQTT) e serializzazione polimorfica
+  via `@JsonTypeInfo(use = NAME, property = "type")`. Si serializza con `writerFor(WsMessage.class)`,
+  altrimenti il campo `type` non viene aggiunto.
+- **Listener**:
+
+  | Evento | Messaggio WS |
+  |--------|--------------|
+  | `SystemStateChangedEvent` | `status` |
+  | `MeasurementStartedEvent` | `measure_started` |
+  | `MeasurementCompletedEvent` (after commit) | `measure_result` + `leaderboard` aggiornata |
+  | `MeasurementFailedEvent` | `measure_failed` |
+  | `UnknownCardScannedEvent` | `card_unknown` |
+
+  Gli esiti del signup **non** passano dal WebSocket (vanno solo sullo stream SSE).
+  Classe: `websocket/WebSocketEventListener`.
+- Ordine dei messaggi per una misura riuscita: `status` (MEASURING), `measure_started`,
+  `status` (IDLE), `measure_result`, `leaderboard`.
+- I messaggi in ingresso dal client vengono ignorati (canale solo server → client).
+
+**Definition of done**
+- Integration test (`WebSocketIntegrationTests`) con `StandardWebSocketClient`: snapshot alla
+  connessione; una misura completata produce `measure_result` e `leaderboard`; due client ricevono
+  entrambi il broadcast; ordine dei messaggi; `card_unknown`. Più unit test di JSON esatto
+  (`WsMessageTests`), registry e listener.
+
+## Capitolo 9 — Rifiniture ✅
+
+- **CORS** (`config/WebConfig`) per `/api/**` da `partybox.cors.allowed-origins` (Vite dev server su
+  `localhost:5173`): metodi GET/POST/OPTIONS, header `Content-Type`/`Accept`. `WebConfig` abilita anche
+  `PartyboxProperties`, perché i `@WebMvcTest` caricano i `WebMvcConfigurer`.
+- **Actuator**: esposto solo `/actuator/health`, con lo stato dei componenti (`show-components: always`)
+  ma senza dettagli (`show-details: never`). Componente `mqtt` custom (`mqtt/MqttHealthIndicator`):
+  l'adapter Paho non espone lo stato della connessione, quindi lo si ricava dai suoi eventi
+  (`MqttSubscribedEvent` → UP, `MqttConnectionFailedEvent` → DOWN), considerando solo l'adapter in
+  ingresso (quello che riceve dagli Arduino).
+- **Log**: `request_id` nel messaggio (non MDC) per ogni transizione di stato (`[STATE]`) e ogni esito
+  (`[MEASURE]`, `[SIGNUP]`: avviato / completato / fallito / scaduto / annullato), così un flusso si
+  ricostruisce con un `grep` sul `request_id`.
+- `PROJECT_SPECS.md`: tolti i `[PROPOSTA]` dai contratti implementati, schema DB allineato a quello reale.
+
+**Test**: CORS (`CorsTests`), indicatore MQTT (`MqttHealthIndicatorTests`), `/actuator/health` con db e
+mqtt UP sul contesto completo (`PartyboxBeApplicationTests`).
+
+---
+
+# Parte C — Riepilogo degli eventi di dominio
+
+| Evento | Pubblicato da | Ascoltato da |
+|--------|---------------|--------------|
+| `SystemStateChangedEvent(previous, current, reason)` | `SystemStateService` | `DeviceStatusListener` (MQTT), `MeasurementService` / `SignupService` (scadenze), WS |
+| `ScanRejectedEvent(currentPhase)` | `MeasurementService` | MQTT feedback |
+| `UnknownCardScannedEvent(uid)` | `MeasurementService` | MQTT feedback, WS |
+| `MeasurementStartedEvent(requestId, user)` | `MeasurementService` | MQTT request + feedback, WS |
+| `MeasurementCompletedEvent(requestId, user, valueMv)` | `MeasurementService` | WS (after commit) |
+| `MeasurementFailedEvent(requestId, user, reason)` (`timeout` / `invalid_value`) | `MeasurementService` | WS |
+| `SignupCompletedEvent(requestId, user)` | `SignupService` | SSE, MQTT feedback |
+| `SignupFailedEvent(requestId, reason)` (`already_registered` / `internal_error`) | `SignupService` | SSE, MQTT feedback |
+| `SignupExpiredEvent(requestId)` | `SignupService` | SSE, MQTT feedback |
+
+Gli eventi sono `record` in `event/` e contengono DTO (`UserDto`), mai entity.
