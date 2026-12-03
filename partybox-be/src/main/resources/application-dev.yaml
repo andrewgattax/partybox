@@ -1,0 +1,4 @@
+# Profilo di sviluppo locale
+logging:
+  level:
+    ch.usi.partyboxbe: DEBUG
