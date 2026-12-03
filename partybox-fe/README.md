@@ -43,12 +43,15 @@ Note:
 
 ## Test manuale con dispositivi simulati
 
+I simulatori degli Arduino stanno in `../partybox-sim` (vedi il suo README), da lanciare in due terminali:
+
 ```bash
-# login + misura
-docker exec partybox-mosquitto mosquitto_pub -t alcolbox/nfc/scan -m '{"uid":"04A1B2C3"}'
-docker exec partybox-mosquitto mosquitto_pub -t alcolbox/measure/result \
-  -m '{"user_id":1,"request_id":"<da alcolbox/measure/request>","value_mv":1234}'
-# signup: request_id dallo status retained di A1
-docker exec partybox-mosquitto mosquitto_sub -t alcolbox/nfc/status -C 1
-docker exec partybox-mosquitto mosquitto_pub -t alcolbox/nfc/signup -m '{"uid":"04A1B2C3","request_id":"<uuid>"}'
+npm --prefix ../partybox-sim run reader   # A1: `scan <uid>`, `random` (card sconosciuta)
+npm --prefix ../partybox-sim run sensor   # A2: `value <mV>`, `mode noreply|invalid|slow`
 ```
+
+- Signup: compilare il form nel FE, poi `scan <uid>` nel reader (usa da solo il `request_id` corrente).
+- Misura: `scan <uid>` di una card registrata; il sensore risponde dopo ~3 s.
+- `measure_failed`: `mode noreply` (timeout) o `mode invalid` (`invalid_value`).
+
+In alternativa, a mano con `mosquitto_pub` nel container `partybox-mosquitto` (topic in `PROJECT_SPECS.md` §5).
