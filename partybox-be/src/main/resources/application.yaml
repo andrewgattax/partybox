@@ -37,6 +37,7 @@ spring:
 partybox:
   signup:
     timeout: 30s
+    heartbeat: 5s
   measurement:
     timeout: 15s
   cors:

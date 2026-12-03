@@ -60,7 +60,7 @@ class SystemStateServiceTests {
 
         events = Collections.synchronizedList(new ArrayList<>());
         var props = new PartyboxProperties(
-                new PartyboxProperties.Signup(Duration.ofSeconds(30)),
+                new PartyboxProperties.Signup(Duration.ofSeconds(30), Duration.ofSeconds(5)),
                 new PartyboxProperties.Measurement(Duration.ofSeconds(15)),
                 new PartyboxProperties.Cors(List.of("http://localhost:5173")));
         service = new SystemStateService(props, scheduler, Clock.fixed(NOW, ZoneOffset.UTC), events::add);
@@ -173,7 +173,7 @@ class SystemStateServiceTests {
     void failingListenerDuringExpiryDoesNotEscapeTheTimerThread() {
         SystemStateService failing = new SystemStateService(
                 new PartyboxProperties(
-                        new PartyboxProperties.Signup(Duration.ofSeconds(30)),
+                        new PartyboxProperties.Signup(Duration.ofSeconds(30), Duration.ofSeconds(5)),
                         new PartyboxProperties.Measurement(Duration.ofSeconds(15)),
                         new PartyboxProperties.Cors(List.of("x"))),
                 scheduler, Clock.fixed(NOW, ZoneOffset.UTC),

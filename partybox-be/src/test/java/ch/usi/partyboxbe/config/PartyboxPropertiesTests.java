@@ -13,6 +13,7 @@ class PartyboxPropertiesTests {
             .withUserConfiguration(PropertiesConfig.class)
             .withPropertyValues(
                     "partybox.signup.timeout=30s",
+                    "partybox.signup.heartbeat=5s",
                     "partybox.measurement.timeout=15s",
                     "partybox.cors.allowed-origins=http://localhost:5173");
 
@@ -43,7 +44,8 @@ class PartyboxPropertiesTests {
     void rejectsMissingSection() {
         new ApplicationContextRunner()
                 .withUserConfiguration(PropertiesConfig.class)
-                .withPropertyValues("partybox.signup.timeout=30s", "partybox.measurement.timeout=15s")
+                .withPropertyValues("partybox.signup.timeout=30s",
+                    "partybox.signup.heartbeat=5s", "partybox.measurement.timeout=15s")
                 .run(context -> assertThat(context).hasFailed());
     }
 }

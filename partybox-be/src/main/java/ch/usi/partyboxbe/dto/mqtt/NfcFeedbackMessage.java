@@ -12,7 +12,9 @@ public record NfcFeedbackMessage(Result result, Reason reason, String name) {
 
     /** Motivo di un {@code ERROR}, serializzato in snake_case (es. {@code card_unknown}). */
     public enum Reason {
-        CARD_UNKNOWN, ALREADY_REGISTERED, EXPIRED;
+        CARD_UNKNOWN, ALREADY_REGISTERED, EXPIRED,
+        /** Errore generico lato server. */
+        ERROR;
 
         @JsonValue
         public String code() {

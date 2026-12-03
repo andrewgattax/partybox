@@ -30,6 +30,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageHandler;
 import org.springframework.messaging.SubscribableChannel;
@@ -40,7 +41,12 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
  * Richiede Mosquitto di compose.yaml in esecuzione. Un client Paho esterno fa la parte
  * dell'Arduino e verifica entrambe le direzioni con i messaggi tipizzati.
  */
+/*
+ * @DirtiesContext: ogni contesto si connette a MQTT con lo stesso client id e agli stessi topic;
+ * più contesti vivi insieme (cache dei test) gestirebbero gli stessi messaggi due volte.
+ */
 @SpringBootTest
+@DirtiesContext
 class MqttIntegrationTests {
 
     @Autowired MqttProperties props;

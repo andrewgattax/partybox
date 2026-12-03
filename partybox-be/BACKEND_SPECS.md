@@ -19,7 +19,7 @@ alla volta. Ogni capitolo è autonomo, compila, ha i suoi test e lascia il backe
 | 4 | Macchina a stati del sistema + status ai dispositivi | ✅ fatto |
 | 5 | Leaderboard e API di lettura | ✅ fatto |
 | 6 | Flusso di misurazione | ✅ fatto |
-| 7 | Signup con SSE | ⬜ |
+| 7 | Signup con SSE | ✅ fatto |
 | 8 | WebSocket verso il FE | ⬜ |
 | 9 | Rifiniture (CORS, health, logging) | ⬜ |
 
@@ -222,6 +222,9 @@ Il dispatcher in ingresso è un confine, quindi:
 - **Integration test** (`@SpringBootTest`) contro lo stack di `compose.yaml` per i flussi end-to-end
   MQTT. Gli eventi si verificano con `@RecordApplicationEvents`.
 - I timeout nei test si accorciano via property (es. `partybox.signup.timeout=1s`).
+- Ogni `@SpringBootTest` si connette a MQTT con lo stesso client id e agli stessi topic: le classi
+  di test che caricano il contesto completo usano `@DirtiesContext`, così c'è un solo backend
+  connesso alla volta e nessun messaggio viene gestito due volte.
 - Ogni capitolo termina con `./mvnw test` verde.
 
 ---
@@ -468,21 +471,26 @@ Lo status dei LED lo gestisce già il capitolo 4.
   la misura sul DB, gli status retained tornati a `IDLE` e il feedback ricevuto da A1. Più i casi
   card sconosciuta (`ERROR`/`card_unknown`) e secondo scan durante la misura (`BUSY`).
 
-## Capitolo 7 — Signup con SSE
+## Capitolo 7 — Signup con SSE ✅
 
 Obiettivo: PROJECT_SPECS §3.2 e §5c.
 
 **`SignupService`**:
 - `SignupTicket start(String firstName, String lastName)`: chiama `beginSignup()` (che può lanciare
   `SystemBusyException`, poi convertita in 409 dall'handler) e salva in memoria i dati pendenti
-  (`requestId → nome, cognome`). Restituisce `requestId` ed `expiresAt`.
+  (`requestId → nome, cognome`). Restituisce `requestId` ed `expiresAt`. `start` e lo scan
+  condividono un lock: uno scan non può arrivare prima che i dati pendenti siano salvati.
 - `void onCardScanned(NfcSignupMessage msg)` (handler di `nfc/signup`):
+  - Normalizza lo UID **prima** di chiudere il signup: uno UID malformato viene scartato e il
+    signup resta aperto (l'utente può riprovare).
   - Se il `request_id` non è quello corrente: log e scarto (scan tardivo).
-  - Altrimenti chiama `UserService.register(...)`, poi `complete(requestId)` e pubblica
-    `SignupCompletedEvent(requestId, user)`.
+  - Altrimenti chiama `complete(requestId)` (se fallisce per timeout concorrente: scarto), poi
+    `UserService.register(...)`, e pubblica `SignupCompletedEvent(requestId, user)`.
   - Su `CardAlreadyRegisteredException`: chiama `complete(requestId)` e pubblica
-    `SignupFailedEvent(requestId, "already_registered")`. L'eccezione si gestisce qui perché è un
+    `SignupFailedEvent(requestId, ALREADY_REGISTERED)`. L'eccezione si gestisce qui perché è un
     esito previsto del flusso, non un errore del sistema.
+  - Su qualunque altra eccezione (es. DB giù): pubblica `SignupFailedEvent(requestId, INTERNAL_ERROR)`
+    e rilancia (il dispatcher la logga). Il signup è già chiuso, il client deve comunque avere un esito.
 - `void cancel(UUID requestId)`: idempotente, chiamato quando il client chiude lo stream.
 - Scadenza: su `SystemStateChangedEvent` con `EXPIRED` dalla fase `SIGNUP` si pubblica
   `SignupExpiredEvent(requestId)`.
@@ -494,26 +502,31 @@ Obiettivo: PROJECT_SPECS §3.2 e §5c.
 - Chiama `start(...)` **prima** di creare l'emitter. Così validazione e `SYSTEM_BUSY` escono come
   `ProblemDetail` (vedi A.3).
 - Crea `SseEmitter(timeout = signup.timeout + 5s)`, lo registra in `SignupStreamRegistry`
-  (`requestId → emitter`) e manda subito l'evento `waiting`.
+  (`requestId → emitter`) e manda subito l'evento `waiting` (payload `SignupTicket`).
+- **Heartbeat**: ogni `partybox.signup.heartbeat` (default 5s) un commento SSE `:ping`. Tomcat si
+  accorge che il client ha chiuso la connessione solo scrivendo: senza heartbeat la chiusura del
+  client non annullerebbe il signup fino alla scadenza.
 - `onCompletion`, `onTimeout` e `onError` dell'emitter: `signupService.cancel(requestId)` e rimozione
   dal registry.
 
 **`SignupStreamRegistry`** (adattatore in uscita, in `controller/sse/`):
 - Ascolta `SignupCompletedEvent`, `SignupFailedEvent` e `SignupExpiredEvent`, manda il relativo
   evento SSE (`done`, `failed`, `expired`) e chiude l'emitter (`complete()`).
-- Un errore di `send` (client già andato) viene loggato a DEBUG e porta all'annullamento.
+- Un errore di `send` o del heartbeat (client già andato) viene loggato a DEBUG e porta
+  all'annullamento.
 
-Il feedback ad A1 sull'esito del signup (`OK` o `ERROR` con reason) va aggiunto al listener MQTT in
-uscita.
+Feedback ad A1 (`mqtt/outbound/SignupDeviceListener`): `done` → `OK` con il nome, `failed` →
+`ERROR`/`already_registered` (o `ERROR`/`error` per gli errori interni), `expired` → `ERROR`/`expired`.
 
 **Definition of done**
 - Unit test del service: happy path, card già registrata, scan con request_id sbagliato, cancel
   idempotente, scadenza.
 - `@WebMvcTest`: validazione 400 in `problem+json`; 409 quando il sistema è occupato; stream aperto
   con evento `waiting` in caso di successo.
-- Integration test: POST signup, client Paho finto che pubblica su `nfc/signup`, lo stream riceve
-  `done` e l'utente è sul DB. Varianti `expired` (timeout corto) e chiusura del client (stato di
-  nuovo `IDLE`).
+- Integration test (`SignupFlowIntegrationTests`, HTTP reale + client SSE): POST signup, client Paho
+  finto che pubblica su `nfc/signup`, lo stream riceve `done` e l'utente è sul DB. Varianti card già
+  registrata, `expired` (timeout corto), secondo signup → 409 e chiusura del client (stato di nuovo
+  `IDLE` grazie al heartbeat).
 
 ## Capitolo 8 — WebSocket verso il FE
 
@@ -571,7 +584,7 @@ senza librerie, e non servono destinazioni multiple.
 | `MeasurementCompletedEvent(requestId, user, valueMv)` | `MeasurementService` | WS (after commit) |
 | `MeasurementFailedEvent(requestId, user, reason)` (`timeout` / `invalid_value`) | `MeasurementService` | WS |
 | `SignupCompletedEvent(requestId, user)` | `SignupService` | SSE, MQTT feedback |
-| `SignupFailedEvent(requestId, reason)` | `SignupService` | SSE, MQTT feedback |
+| `SignupFailedEvent(requestId, reason)` (`already_registered` / `internal_error`) | `SignupService` | SSE, MQTT feedback |
 | `SignupExpiredEvent(requestId)` | `SignupService` | SSE, MQTT feedback |
 
 Gli eventi sono `record` in `event/` e contengono DTO (`UserDto`), mai entity.

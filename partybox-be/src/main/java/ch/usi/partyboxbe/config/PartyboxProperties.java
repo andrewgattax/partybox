@@ -21,8 +21,13 @@ public record PartyboxProperties(
         @NotNull @Valid Measurement measurement,
         @NotNull @Valid Cors cors) {
 
-    /** Signup: tempo massimo di attesa dello scan della card. */
-    public record Signup(@NotNull @DurationMin(seconds = 1) Duration timeout) {}
+    /**
+     * Signup: tempo massimo di attesa dello scan della card e intervallo del heartbeat SSE
+     * (serve a scoprire che il client ha chiuso lo stream: Tomcat se ne accorge solo scrivendo).
+     */
+    public record Signup(
+            @NotNull @DurationMin(seconds = 1) Duration timeout,
+            @NotNull @DurationMin(millis = 100) Duration heartbeat) {}
 
     /** Misurazione: tempo massimo di attesa del risultato da A2. */
     public record Measurement(@NotNull @DurationMin(seconds = 1) Duration timeout) {}
