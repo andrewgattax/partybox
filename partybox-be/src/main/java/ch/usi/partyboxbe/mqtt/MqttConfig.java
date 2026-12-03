@@ -20,9 +20,10 @@ import org.springframework.messaging.MessageHandler;
  *
  * <ul>
  *   <li>In ingresso: i messaggi dei topic {@link MqttProperties.Topics#inbound()} arrivano sul
- *       canale {@code mqttInboundChannel} (payload String, topic nell'header
- *       {@code MqttHeaders.RECEIVED_TOPIC}).
- *   <li>In uscita: si pubblica tramite {@link MqttGateway}.
+ *       canale {@code mqttInboundChannel} e da lì a
+ *       {@link ch.usi.partyboxbe.mqtt.inbound.MqttInboundDispatcher}.
+ *   <li>In uscita: si pubblica tramite {@link ch.usi.partyboxbe.mqtt.outbound.DevicePublisher}
+ *       (che usa {@link MqttGateway}); gli errori vanno su {@code mqttErrorChannel}.
  * </ul>
  */
 @Configuration
@@ -66,6 +67,11 @@ public class MqttConfig {
     @Bean
     public MessageChannel mqttOutboundChannel() {
         return new DirectChannel();
+    }
+
+    @Bean
+    public MessageChannel mqttErrorChannel() {
+        return new PublishSubscribeChannel();
     }
 
     @Bean

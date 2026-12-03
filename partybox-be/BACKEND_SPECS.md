@@ -15,7 +15,7 @@ alla volta. Ogni capitolo è autonomo, compila, ha i suoi test e lascia il backe
 | 0 | Infrastruttura di base (compose, entity, MQTT grezzo) | ✅ fatto |
 | 1 | Fondamenta: package, configurazione, JSON, exception handling | ✅ fatto |
 | 2 | Utenti: dominio, validazione, repository | ✅ fatto |
-| 3 | Messaggistica MQTT tipizzata (inbound + outbound) | ⬜ |
+| 3 | Messaggistica MQTT tipizzata (inbound + outbound) | ✅ fatto |
 | 4 | Macchina a stati del sistema + status ai dispositivi | ⬜ |
 | 5 | Leaderboard e API di lettura | ⬜ |
 | 6 | Flusso di misurazione | ⬜ |
@@ -208,8 +208,8 @@ Il dispatcher in ingresso è un confine, quindi:
   `busy`) **non** si fa nel `catch`: il service pubblica un evento di dominio prima di lanciare,
   oppure gestisce il caso senza lanciare (vedi capitolo 6).
 - Qualsiasi altra eccezione: log ERROR con stacktrace, messaggio scartato. Il client Paho resta vivo.
-- Gli errori di pubblicazione in uscita vanno nell'`errorChannel` di Spring Integration, che va
-  loggato.
+- Gli errori di pubblicazione in uscita vanno su `mqttErrorChannel` (error channel del gateway) e
+  vengono loggati da `MqttErrorLogger`; il chiamante non riceve l'eccezione.
 
 ## A.4 Test
 
@@ -293,7 +293,7 @@ Obiettivo: registrazione e ricerca degli utenti, senza MQTT.
 - `@DataJpaTest` (`repository/RepositoryTests`): vincolo di unicità su `card_uid`, ricerca per card,
   salvataggio misure. Sostituisce il vecchio `PersistenceIntegrationTests`.
 
-## Capitolo 3 — Messaggistica MQTT tipizzata
+## Capitolo 3 — Messaggistica MQTT tipizzata ✅
 
 Obiettivo: niente più stringhe grezze; ogni topic ha il suo DTO, il suo handler e il suo metodo di
 pubblicazione.
@@ -303,7 +303,11 @@ pubblicazione.
 valueMv)`, `NfcStatusMessage(state, requestId?, expiresInS?)`, `NfcFeedbackMessage(result, reason?,
 name?)`, `MeasureRequestMessage(userId, requestId)`, `SensorStatusMessage(state, userId?, name?)`.
 I campi null **non** si serializzano (`@JsonInclude(NON_NULL)`), così i payload restano piccoli per
-gli Arduino.
+gli Arduino. Stati e risultati sono enum annidati nei record (`NfcStatusMessage.State`,
+`NfcFeedbackMessage.Result`/`Reason`, `SensorStatusMessage.State`), con factory statiche (`idle()`,
+`signup(...)`, `ok(name)`, `error(reason)`...). `Reason` si serializza in snake_case (`card_unknown`).
+I DTO in ingresso validano solo la presenza dei campi; i controlli di dominio (UID, range) restano
+nei service.
 
 **Ingresso** (`mqtt/inbound/`):
 - `MqttInboundDispatcher` sostituisce `MqttInboundListener`. Legge `RECEIVED_TOPIC`, sceglie l'handler
@@ -320,7 +324,10 @@ gli Arduino.
   `publishMeasureRequest(...)`.
 - È l'unica classe che conosce i nomi dei topic in uscita e il flag retained.
 - Nei capitoli successivi verrà chiamato **solo** dai listener degli eventi di dominio.
-- Logging dell'`errorChannel` di Spring Integration.
+- Usa il `JsonMapper` di Spring, quindi la stessa configurazione JSON di REST e WebSocket.
+- `MqttGateway` ha `errorChannel = "mqttErrorChannel"`: un publish fallito viene loggato da
+  `MqttErrorLogger` e **non** arriva al chiamante (le notifiche ai dispositivi sono best-effort).
+  `MqttErrorLogger` logga anche `MqttConnectionFailedEvent`.
 
 **Definition of done**
 - Unit test del dispatcher: JSON valido instradato all'handler giusto; JSON rotto, campo mancante e

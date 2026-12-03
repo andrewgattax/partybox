@@ -1,9 +1,18 @@
 package ch.usi.partyboxbe;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mockingDetails;
+import static org.mockito.Mockito.verify;
 
+import ch.usi.partyboxbe.dto.mqtt.MeasureRequestMessage;
+import ch.usi.partyboxbe.dto.mqtt.NfcScanMessage;
+import ch.usi.partyboxbe.dto.mqtt.NfcStatusMessage;
 import ch.usi.partyboxbe.mqtt.MqttGateway;
 import ch.usi.partyboxbe.mqtt.MqttProperties;
+import ch.usi.partyboxbe.mqtt.inbound.NfcScanHandler;
+import ch.usi.partyboxbe.mqtt.outbound.DevicePublisher;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
@@ -17,22 +26,26 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.integration.mqtt.support.MqttHeaders;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageHandler;
 import org.springframework.messaging.SubscribableChannel;
+import org.springframework.messaging.support.ErrorMessage;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 /**
  * Richiede Mosquitto di compose.yaml in esecuzione. Un client Paho esterno fa la parte
- * dell'Arduino e verifica entrambe le direzioni.
+ * dell'Arduino e verifica entrambe le direzioni con i messaggi tipizzati.
  */
 @SpringBootTest
 class MqttIntegrationTests {
 
-    @Autowired MqttGateway gateway;
     @Autowired MqttProperties props;
-    @Autowired SubscribableChannel mqttInboundChannel;
+    @Autowired DevicePublisher publisher;
+    @Autowired MqttGateway gateway;
+    @Autowired @Qualifier("mqttErrorChannel") SubscribableChannel mqttErrorChannel;
+    @MockitoSpyBean NfcScanHandler scanHandler;
 
     MqttClient device;
 
@@ -51,57 +64,75 @@ class MqttIntegrationTests {
     }
 
     @Test
-    void backendReceivesDeviceMessages() throws Exception {
-        BlockingQueue<Message<?>> received = new LinkedBlockingQueue<>();
-        MessageHandler collector = received::add;
-        mqttInboundChannel.subscribe(collector);
-        try {
-            String payload = "{\"uid\": \"TEST" + UUID.randomUUID() + "\"}";
-            // L'adapter in ingresso si connette in modo asincrono all'avvio: ripubblica finché non arriva.
-            Message<?> msg = null;
-            for (int i = 0; i < 20 && msg == null; i++) {
-                device.publish(props.topics().nfcScan(), payload.getBytes(StandardCharsets.UTF_8), 1, false);
-                msg = received.poll(500, TimeUnit.MILLISECONDS);
-            }
-            assertThat(msg).as("messaggio ricevuto dal backend").isNotNull();
-            assertThat(msg.getHeaders().get(MqttHeaders.RECEIVED_TOPIC)).isEqualTo(props.topics().nfcScan());
-            assertThat(msg.getPayload()).isEqualTo(payload);
-        } finally {
-            mqttInboundChannel.unsubscribe(collector);
+    void deviceMessageReachesHandlerAsTypedDto() throws Exception {
+        String uid = "04A1B2C3";
+        byte[] payload = ("{\"uid\": \"" + uid + "\"}").getBytes(StandardCharsets.UTF_8);
+        // l'adapter in ingresso si connette in modo asincrono all'avvio: ripubblica finché non arriva
+        for (int i = 0; i < 20 && mockingDetails(scanHandler).getInvocations().stream()
+                .noneMatch(inv -> inv.getMethod().getName().equals("handle")); i++) {
+            device.publish(props.topics().nfcScan(), payload, 1, false);
+            Thread.sleep(250);
         }
+        verify(scanHandler, org.mockito.Mockito.atLeastOnce()).handle(new NfcScanMessage(uid));
     }
 
     @Test
-    void backendPublishesToDevices() throws Exception {
-        String topic = "alcolbox/test/" + UUID.randomUUID();
-        BlockingQueue<MqttMessage> received = new LinkedBlockingQueue<>();
-        device.subscribe(topic, 1, (t, m) -> received.add(m));
-
-        gateway.publish(topic, "{\"state\": \"IDLE\"}");
-
-        MqttMessage msg = received.poll(5, TimeUnit.SECONDS);
-        assertThat(msg).as("messaggio ricevuto dal dispositivo").isNotNull();
-        assertThat(new String(msg.getPayload(), StandardCharsets.UTF_8)).isEqualTo("{\"state\": \"IDLE\"}");
-        assertThat(msg.isRetained()).isFalse();
+    void malformedDeviceMessageDoesNotReachHandler() throws Exception {
+        device.publish(props.topics().nfcScan(), "{broken".getBytes(StandardCharsets.UTF_8), 1, false);
+        Thread.sleep(500);
+        verify(scanHandler, org.mockito.Mockito.never()).handle(any());
     }
 
     @Test
-    void retainedStatusIsDeliveredToLateSubscribers() throws Exception {
-        String topic = "alcolbox/test/" + UUID.randomUUID();
+    void retainedStatusReachesLateSubscriber() throws Exception {
+        String topic = props.topics().nfcStatus();
+        UUID requestId = UUID.randomUUID();
         try {
-            gateway.publish(topic, true, "{\"state\": \"SIGNUP\"}");
+            publisher.publishNfcStatus(NfcStatusMessage.signup(requestId, 30));
             Thread.sleep(500); // publish asincrono
 
-            // Simula un Arduino che si iscrive dopo (es. al riavvio)
+            // simula un Arduino che si iscrive dopo (es. al riavvio)
             BlockingQueue<MqttMessage> received = new LinkedBlockingQueue<>();
             device.subscribe(topic, 1, (t, m) -> received.add(m));
 
             MqttMessage msg = received.poll(5, TimeUnit.SECONDS);
             assertThat(msg).isNotNull();
             assertThat(msg.isRetained()).isTrue();
-            assertThat(new String(msg.getPayload(), StandardCharsets.UTF_8)).isEqualTo("{\"state\": \"SIGNUP\"}");
+            assertThat(new String(msg.getPayload(), StandardCharsets.UTF_8))
+                    .isEqualTo("{\"state\":\"SIGNUP\",\"request_id\":\"" + requestId + "\",\"expires_in_s\":30}");
         } finally {
             device.publish(topic, new byte[0], 1, true); // cancella il retained di test
+        }
+    }
+
+    @Test
+    void eventReachesSubscribedDevice() throws Exception {
+        BlockingQueue<MqttMessage> received = new LinkedBlockingQueue<>();
+        device.subscribe(props.topics().measureRequest(), 1, (t, m) -> received.add(m));
+        UUID requestId = UUID.randomUUID();
+
+        publisher.publishMeasureRequest(new MeasureRequestMessage(42, requestId));
+
+        MqttMessage msg = received.poll(5, TimeUnit.SECONDS);
+        assertThat(msg).isNotNull();
+        assertThat(msg.isRetained()).isFalse();
+        assertThat(new String(msg.getPayload(), StandardCharsets.UTF_8))
+                .isEqualTo("{\"user_id\":42,\"request_id\":\"" + requestId + "\"}");
+    }
+
+    @Test
+    void publishFailureGoesToErrorChannelNotToCaller() throws Exception {
+        BlockingQueue<Message<?>> errors = new LinkedBlockingQueue<>();
+        MessageHandler collector = errors::add;
+        mqttErrorChannel.subscribe(collector);
+        try {
+            // i wildcard non sono ammessi in publish: Paho rifiuta il topic
+            assertThatCode(() -> gateway.publish("alcolbox/#", false, "x")).doesNotThrowAnyException();
+
+            Message<?> error = errors.poll(5, TimeUnit.SECONDS);
+            assertThat(error).isInstanceOf(ErrorMessage.class);
+        } finally {
+            mqttErrorChannel.unsubscribe(collector);
         }
     }
 }
