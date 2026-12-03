@@ -17,7 +17,7 @@ alla volta. Ogni capitolo è autonomo, compila, ha i suoi test e lascia il backe
 | 2 | Utenti: dominio, validazione, repository | ✅ fatto |
 | 3 | Messaggistica MQTT tipizzata (inbound + outbound) | ✅ fatto |
 | 4 | Macchina a stati del sistema + status ai dispositivi | ✅ fatto |
-| 5 | Leaderboard e API di lettura | ⬜ |
+| 5 | Leaderboard e API di lettura | ✅ fatto |
 | 6 | Flusso di misurazione | ⬜ |
 | 7 | Signup con SSE | ⬜ |
 | 8 | WebSocket verso il FE | ⬜ |
@@ -399,20 +399,22 @@ rileggere l'utente dal DB. Il tempo viene da un bean `Clock` (`config/TimeConfig
 - Test di concorrenza: N thread che chiamano `beginMeasurement` insieme e uno solo che riesce.
 - Unit test del listener: mappatura Phase → payload.
 
-## Capitolo 5 — Leaderboard e API di lettura
+## Capitolo 5 — Leaderboard e API di lettura ✅
 
 Obiettivo: classifica calcolata dal DB ed esposta via REST.
 
-- **Query** in `MeasurementRepository`: proiezione JPQL per utente con `max(valueMv)`,
-  `count(m)` e `max(measuredAt)`, ordinata per best value decrescente.
+- **Query** `MeasurementRepository.findLeaderboard()`: constructor expression JPQL verso il record
+  `repository/LeaderboardRow`, per utente con `max(valueMv)`, `count(m)` e `max(measuredAt)`,
+  ordinata per best value decrescente e poi cognome, nome, id (ordine stabile a pari merito).
 - **`LeaderboardService.getLeaderboard()`** → `LeaderboardDto(entries, generated_at)`, con
   `LeaderboardEntryDto(rank, user_id, first_name, last_name, best_value_mv, measurements_count,
   last_measured_at)`. Ranking "standard competition": a pari valore stesso rank (1, 1, 3).
   Sono inclusi solo gli utenti con almeno una misura.
 - **Controller**:
   - `GET /api/leaderboard` → `LeaderboardDto`.
-  - `GET /api/status` → `StatusDto(state, user_id?, expires_at?)` da `SystemStateService.current()`.
-    Il `request_id` del signup **non** si espone.
+  - `GET /api/status` → `StatusDto(state, user_id?, expires_at?)` da `SystemStateService.current()`
+    (`StatusDto.from(SystemState)`, campi null omessi). Il `request_id` del signup **non** si espone.
+- DTO in `dto/api/`: `LeaderboardDto`, `LeaderboardEntryDto`, `StatusDto`.
 
 **Definition of done**
 - `@DataJpaTest` della query: utenti senza misure esclusi, ordinamento, aggregati.
