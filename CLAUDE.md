@@ -6,7 +6,7 @@ componente e tenerle aggiornate quando un contratto cambia.
 
 ## Struttura
 
-Monorepo git (questa cartella, branch `main`, ancora senza remote): un commit può toccare insieme
+Monorepo git (questa cartella, branch `main`, remote `origin` = `git@github.com:andrewgattax/partybox.git`): un commit può toccare insieme
 firmware, backend, frontend e simulatori, ed è il modo giusto quando cambia un contratto.
 La storia dei vecchi repo separati è conservata sotto ogni sottocartella (`git log -- partybox-be/`).
 
