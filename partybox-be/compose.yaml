@@ -1,6 +1,10 @@
-# Infrastruttura locale per il backend: MySQL + broker MQTT (Mosquitto).
-# Avvio: docker compose up -d   ·   Stop: docker compose down
-# I dati persistono in ./docker/** (cartelle locali, ignorate da git).
+# Stack completo: backend + MySQL + broker MQTT (Mosquitto).
+#   Tutto:                      docker compose up -d --build --wait
+#   Solo infrastruttura (sviluppo con ./mvnw spring-boot:run o test):
+#                               docker compose up -d --wait mysql mosquitto
+#   Stop:                       docker compose down
+# Non far girare insieme il backend in Docker e quello locale/test: entrambi riceverebbero
+# gli stessi messaggi MQTT. I dati persistono in ./docker/** (cartelle locali, ignorate da git).
 services:
   mysql:
     image: mysql:8.4
@@ -33,3 +37,36 @@ services:
       - ./docker/mosquitto/config:/mosquitto/config
       - ./docker/mosquitto/data:/mosquitto/data
       - ./docker/mosquitto/log:/mosquitto/log
+    healthcheck:
+      test: ["CMD", "mosquitto_pub", "-h", "localhost", "-t", "healthcheck", "-m", "ok"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build: .
+    image: partybox-be:latest
+    container_name: partybox-backend
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      mosquitto:
+        condition: service_healthy
+    environment:
+      DB_HOST: mysql
+      DB_NAME: ${MYSQL_DATABASE:-partybox}
+      DB_USER: ${MYSQL_USER:-partybox}
+      DB_PASSWORD: ${MYSQL_PASSWORD:-partybox}
+      MQTT_BROKER_URL: tcp://mosquitto:1883
+      MQTT_CLIENT_ID: partybox-be-docker
+      TZ: Europe/Zurich
+    ports:
+      - "${BACKEND_PORT:-8080}:8080"   # REST, SSE, WebSocket (/ws), /actuator/health
+    healthcheck:
+      # l'immagine JRE non ha curl: richiesta HTTP con le sole funzioni di bash
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '\"status\":\"UP\"' <&3"]
+      interval: 10s
+      timeout: 5s
+      start_period: 40s
+      retries: 5

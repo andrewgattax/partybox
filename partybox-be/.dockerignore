@@ -1,0 +1,11 @@
+# Solo .mvn, mvnw, pom.xml e src servono alla build
+target/
+docker/
+.idea/
+.vscode/
+.git/
+*.iml
+HELP.md
+compose.yaml
+Dockerfile
+.dockerignore
