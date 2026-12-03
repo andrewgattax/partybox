@@ -18,15 +18,15 @@ export class ProblemError extends Error {
   }
 }
 
-const TERMINAL = new Set(['done', 'failed', 'expired'])
+const TERMINAL = new Set(['done', 'failed', 'expired', 'cancelled'])
 
 /**
  * `POST /api/signup` e lettura dello stream SSE (PROJECT_SPECS §3.2, §5c).
  *
  * - Errori prima dello stream → `ProblemError` (body `application/problem+json`).
- * - Ogni evento SSE (`waiting`, poi uno tra `done` / `failed` / `expired`) → `onEvent`.
+ * - Ogni evento SSE (`waiting`, poi uno tra `done` / `failed` / `expired` / `cancelled`) → `onEvent`.
  * - Restituisce l'evento terminale. Se lo stream si chiude prima, lancia un errore.
- * - `signal.abort()` chiude la connessione: il BE annulla il signup e torna IDLE.
+ * - Per annullare usare `cancelSignup` (il BE torna IDLE subito); `signal.abort()` chiude solo lo stream.
  */
 export async function signup(
   req: SignupRequest,
@@ -55,6 +55,17 @@ export async function signup(
     if (TERMINAL.has(event.event)) return event
   }
   throw new Error('Lo stream si è chiuso senza esito')
+}
+
+/**
+ * `POST /api/signup/{requestId}/cancel`: il BE annulla subito il signup e torna IDLE (204, idempotente).
+ * Con `beacon` usa `navigator.sendBeacon`, che parte anche mentre la pagina si sta chiudendo.
+ * Errori di rete solo loggati: se la chiamata non arriva, il BE annulla comunque al heartbeat fallito.
+ */
+export function cancelSignup(requestId: string, { beacon = false } = {}): void {
+  const url = `${API_URL}/api/signup/${encodeURIComponent(requestId)}/cancel`
+  if (beacon && navigator.sendBeacon?.(url)) return
+  fetch(url, { method: 'POST', keepalive: true }).catch((err) => console.warn('[signup] cancel non inviato', err))
 }
 
 async function readProblem(res: Response): Promise<Problem> {

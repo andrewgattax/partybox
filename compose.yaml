@@ -63,8 +63,6 @@ services:
       DB_PASSWORD: ${MYSQL_PASSWORD:-partybox}
       MQTT_BROKER_URL: tcp://mosquitto:1883
       MQTT_CLIENT_ID: partybox-be-docker
-      # origini del frontend ammesse da CORS e WebSocket (partybox.cors.allowed-origins)
-      PARTYBOX_CORS_ALLOWEDORIGINS: http://localhost:5173,http://127.0.0.1:5173
       TZ: Europe/Zurich
     ports:
       - "${BACKEND_PORT:-8080}:8080"   # REST, SSE, WebSocket (/ws), /actuator/health
@@ -80,8 +78,9 @@ services:
     build:
       context: ./partybox-fe
       args:
-        # indirizzo del BE visto dal browser, finisce nel bundle
-        VITE_API_URL: ${VITE_API_URL:-http://localhost:${BACKEND_PORT:-8080}}
+        # vuoto = il browser cerca il BE sullo stesso host della pagina, porta 8080 (vale anche da
+        # un altro PC della rete). Impostarlo solo se il BE è su un'altra macchina o porta.
+        VITE_API_URL: ${VITE_API_URL:-}
     image: partybox-fe:latest
     container_name: partybox-frontend
     restart: unless-stopped
@@ -89,7 +88,7 @@ services:
       backend:
         condition: service_healthy
     ports:
-      # 5173 è l'origine ammessa dal CORS del backend (partybox.cors.allowed-origins)
+      # 5173: il CORS del backend accetta http://*:5173 (partybox.cors.allowed-origin-patterns)
       - "5173:80"
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/"]

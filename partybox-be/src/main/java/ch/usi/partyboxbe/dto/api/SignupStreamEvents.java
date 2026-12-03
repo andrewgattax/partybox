@@ -17,4 +17,7 @@ public final class SignupStreamEvents {
 
     /** {@code event: expired} */
     public record Expired(UUID requestId) {}
+
+    /** {@code event: cancelled} */
+    public record Cancelled(UUID requestId) {}
 }

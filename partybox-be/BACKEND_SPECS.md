@@ -252,7 +252,7 @@ Obiettivo: lo scheletro su cui si appoggiano tutti gli altri capitoli.
      measurement:
        timeout: 15s
      cors:
-       allowed-origins: http://localhost:5173
+       allowed-origin-patterns: http://*:5173
    ```
    `MqttProperties` resta separato sotto `partybox.mqtt`.
 3. **Jackson**: `snake_case` globale, date ISO-8601, `FAIL_ON_UNKNOWN_PROPERTIES = false` (i firmware
@@ -491,7 +491,9 @@ Obiettivo: PROJECT_SPECS §3.2 e §5c.
     esito previsto del flusso, non un errore del sistema.
   - Su qualunque altra eccezione (es. DB giù): pubblica `SignupFailedEvent(requestId, INTERNAL_ERROR)`
     e rilancia (il dispatcher la logga). Il signup è già chiuso, il client deve comunque avere un esito.
-- `void cancel(UUID requestId)`: idempotente, chiamato quando il client chiude lo stream.
+- `void cancel(UUID requestId)`: idempotente, stesso lock dello scan. Se il signup era attivo lo annulla
+  (sistema subito `IDLE`) e pubblica `SignupCancelledEvent(requestId)`. Chiamato dall'endpoint di cancel
+  e, come rete di sicurezza, dalla chiusura dello stream.
 - Scadenza: su `SystemStateChangedEvent` con `EXPIRED` dalla fase `SIGNUP` si pubblica
   `SignupExpiredEvent(requestId)`.
 - I dati pendenti si rimuovono in ogni esito: completato, fallito, scaduto, annullato.
@@ -501,17 +503,20 @@ Obiettivo: PROJECT_SPECS §3.2 e §5c.
   `@Valid SignupRequest(first_name, last_name)`.
 - Chiama `start(...)` **prima** di creare l'emitter. Così validazione e `SYSTEM_BUSY` escono come
   `ProblemDetail` (vedi A.3).
+- `POST /api/signup/{requestId}/cancel` → `signupService.cancel(requestId)`, sempre `204` (idempotente;
+  `400` se l'id non è un UUID). Senza body, così il FE può usarlo con `navigator.sendBeacon`.
 - Crea `SseEmitter(timeout = signup.timeout + 5s)`, lo registra in `SignupStreamRegistry`
   (`requestId → emitter`) e manda subito l'evento `waiting` (payload `SignupTicket`).
-- **Heartbeat**: ogni `partybox.signup.heartbeat` (default 5s) un commento SSE `:ping`. Tomcat si
-  accorge che il client ha chiuso la connessione solo scrivendo: senza heartbeat la chiusura del
-  client non annullerebbe il signup fino alla scadenza.
+- **Heartbeat** (rete di sicurezza se il FE non chiama cancel): ogni `partybox.signup.heartbeat`
+  (default 5s) un commento SSE `:ping`. Tomcat si accorge che il client ha chiuso la connessione solo
+  scrivendo; dietro la porta pubblicata da Docker le scritture vengono bufferizzate dal proxy e possono
+  servire diversi heartbeat (misurati ~20 s). Per questo il FE annulla esplicitamente.
 - `onCompletion`, `onTimeout` e `onError` dell'emitter: `signupService.cancel(requestId)` e rimozione
   dal registry.
 
 **`SignupStreamRegistry`** (adattatore in uscita, in `controller/sse/`):
-- Ascolta `SignupCompletedEvent`, `SignupFailedEvent` e `SignupExpiredEvent`, manda il relativo
-  evento SSE (`done`, `failed`, `expired`) e chiude l'emitter (`complete()`).
+- Ascolta `SignupCompletedEvent`, `SignupFailedEvent`, `SignupExpiredEvent` e `SignupCancelledEvent`,
+  manda il relativo evento SSE (`done`, `failed`, `expired`, `cancelled`) e chiude l'emitter (`complete()`).
 - Un errore di `send` o del heartbeat (client già andato) viene loggato a DEBUG e porta
   all'annullamento.
 
@@ -525,8 +530,8 @@ Feedback ad A1 (`mqtt/outbound/SignupDeviceListener`): `done` → `OK` con il no
   con evento `waiting` in caso di successo.
 - Integration test (`SignupFlowIntegrationTests`, HTTP reale + client SSE): POST signup, client Paho
   finto che pubblica su `nfc/signup`, lo stream riceve `done` e l'utente è sul DB. Varianti card già
-  registrata, `expired` (timeout corto), secondo signup → 409 e chiusura del client (stato di nuovo
-  `IDLE` grazie al heartbeat).
+  registrata, `expired` (timeout corto), secondo signup → 409, cancel esplicito (`IDLE` subito e
+  `cancelled` sullo stream) e chiusura del client senza cancel (`IDLE` grazie al heartbeat).
 
 ## Capitolo 8 — WebSocket verso il FE ✅
 
@@ -534,7 +539,7 @@ Obiettivo: PROJECT_SPECS §5d. WebSocket puro (`TextWebSocketHandler`), non STOM
 contratto è già "un JSON con campo `type`", il FE React lo consuma con l'API nativa `WebSocket`
 senza librerie, e non servono destinazioni multiple.
 
-- Endpoint `/ws`, `allowedOrigins` da `partybox.cors.allowed-origins`.
+- Endpoint `/ws`, `allowedOriginPatterns` da `partybox.cors.allowed-origin-patterns`.
 - **`WebSocketSessionRegistry`**: sessioni in un `ConcurrentHashMap`, ognuna avvolta in
   `ConcurrentWebSocketSessionDecorator` (gli invii arrivano da thread diversi: MQTT, timer, HTTP),
   con limiti 5s / 512 KB: un client lento viene chiuso invece di rallentare gli altri.
@@ -572,7 +577,7 @@ senza librerie, e non servono destinazioni multiple.
 
 ## Capitolo 9 — Rifiniture ✅
 
-- **CORS** (`config/WebConfig`) per `/api/**` da `partybox.cors.allowed-origins` (Vite dev server su
+- **CORS** (`config/WebConfig`) per `/api/**` da `partybox.cors.allowed-origin-patterns` (default `http://*:5173`, qualsiasi host; prima solo il Vite dev server su
   `localhost:5173`): metodi GET/POST/OPTIONS, header `Content-Type`/`Accept`. `WebConfig` abilita anche
   `PartyboxProperties`, perché i `@WebMvcTest` caricano i `WebMvcConfigurer`.
 - **Actuator**: esposto solo `/actuator/health`, con lo stato dei componenti (`show-components: always`)
@@ -603,5 +608,6 @@ mqtt UP sul contesto completo (`PartyboxBeApplicationTests`).
 | `SignupCompletedEvent(requestId, user)` | `SignupService` | SSE, MQTT feedback |
 | `SignupFailedEvent(requestId, reason)` (`already_registered` / `internal_error`) | `SignupService` | SSE, MQTT feedback |
 | `SignupExpiredEvent(requestId)` | `SignupService` | SSE, MQTT feedback |
+| `SignupCancelledEvent(requestId)` | `SignupService` | SSE (`cancelled`) |
 
 Gli eventi sono `record` in `event/` e contengono DTO (`UserDto`), mai entity.

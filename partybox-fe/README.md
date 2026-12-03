@@ -16,8 +16,10 @@ Il backend deve essere avviato (`../partybox-be`, vedi `../CLAUDE.md`).
 
 ## Configurazione
 
-`VITE_API_URL` (default `http://localhost:8080`): base per REST/SSE; il WebSocket usa lo stesso host
-con schema `ws`/`wss` (`<VITE_API_URL>/ws`). Per sovrascriverlo creare `.env.local` (vedi `.env.example`).
+`VITE_API_URL`: base per REST/SSE; il WebSocket usa lo stesso host con schema `ws`/`wss`
+(`<VITE_API_URL>/ws`). Se vuoto (default) il FE usa lo stesso host da cui è stata caricata la pagina,
+porta 8080: funziona anche aprendo il FE da un altro PC della rete. Impostarlo (`.env.local` o build arg)
+solo se il backend è su un'altra macchina o porta.
 
 ## Struttura
 
@@ -37,8 +39,8 @@ src/
 
 Note:
 - Il signup usa `fetch` + `ReadableStream`, non `EventSource` (solo GET). Annullare (bottone, chiusura
-  pagina, smontaggio) chiude la connessione; il BE se ne accorge al primo heartbeat fallito (~5–10 s)
-  e torna `IDLE`.
+  pagina, smontaggio) chiama `POST /api/signup/{request_id}/cancel` (`sendBeacon` a pagina in chiusura):
+  il BE torna subito `IDLE`. Poi chiude lo stream.
 - Lo status `MEASURING` contiene solo `user_id`: il nome viene da `measure_started` o dalla leaderboard.
 
 ## Test manuale con dispositivi simulati

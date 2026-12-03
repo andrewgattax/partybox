@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 import ch.usi.partyboxbe.dto.UserDto;
 import ch.usi.partyboxbe.dto.api.SignupTicket;
 import ch.usi.partyboxbe.dto.mqtt.NfcSignupMessage;
+import ch.usi.partyboxbe.event.SignupCancelledEvent;
 import ch.usi.partyboxbe.event.SignupCompletedEvent;
 import ch.usi.partyboxbe.event.SignupExpiredEvent;
 import ch.usi.partyboxbe.event.SignupFailedEvent;
@@ -151,7 +152,7 @@ class SignupServiceTests {
     }
 
     @Test
-    void cancelIsIdempotent() {
+    void cancelPublishesEventOnceAndIsIdempotent() {
         startSignup();
         when(stateService.cancel(REQUEST_ID)).thenReturn(true, false);
 
@@ -160,6 +161,13 @@ class SignupServiceTests {
 
         verify(stateService, times(2)).cancel(REQUEST_ID);
         assertThat(service.pendingCount()).isZero();
+        assertThat(events).containsExactly(new SignupCancelledEvent(REQUEST_ID));
+    }
+
+    @Test
+    void cancelOfUnknownRequestDoesNothing() {
+        service.cancel(UUID.randomUUID());
+
         assertThat(events).isEmpty();
     }
 

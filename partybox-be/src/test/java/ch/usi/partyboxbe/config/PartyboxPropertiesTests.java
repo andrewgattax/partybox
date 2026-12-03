@@ -15,7 +15,7 @@ class PartyboxPropertiesTests {
                     "partybox.signup.timeout=30s",
                     "partybox.signup.heartbeat=5s",
                     "partybox.measurement.timeout=15s",
-                    "partybox.cors.allowed-origins=http://localhost:5173");
+                    "partybox.cors.allowed-origin-patterns=http://*:5173");
 
     @Test
     void bindsValidProperties() {
@@ -24,7 +24,7 @@ class PartyboxPropertiesTests {
             PartyboxProperties props = context.getBean(PartyboxProperties.class);
             assertThat(props.signup().timeout()).isEqualTo(Duration.ofSeconds(30));
             assertThat(props.measurement().timeout()).isEqualTo(Duration.ofSeconds(15));
-            assertThat(props.cors().allowedOrigins()).containsExactly("http://localhost:5173");
+            assertThat(props.cors().allowedOriginPatterns()).containsExactly("http://*:5173");
         });
     }
 

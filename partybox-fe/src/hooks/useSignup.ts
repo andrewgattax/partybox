@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ProblemError, signup, type SignupRequest } from '../api/signup'
+import { cancelSignup, ProblemError, signup, type SignupRequest } from '../api/signup'
 import type { FieldViolation, SignupFailReason } from '../api/types'
 
 export type SignupState =
@@ -16,11 +16,14 @@ export type SignupState =
 
 /**
  * Stato del signup: una sola richiesta alla volta, annullabile.
- * L'abort (bottone Annulla o smontaggio / chiusura pagina) chiude lo stream e il BE annulla il signup.
+ * Annulla (bottone, smontaggio, chiusura pagina) chiama `POST /api/signup/{id}/cancel`, così il BE torna
+ * subito IDLE, poi chiude lo stream.
  */
 export function useSignup() {
   const [state, setState] = useState<SignupState>({ phase: 'idle' })
   const controller = useRef<AbortController | null>(null)
+  /** request_id del signup in attesa dello scan: serve per annullarlo. */
+  const pendingId = useRef<string | null>(null)
 
   const start = useCallback(async (req: SignupRequest) => {
     controller.current?.abort()
@@ -31,6 +34,7 @@ export function useSignup() {
     try {
       const result = await signup(req, ac.signal, (ev) => {
         if (ev.event === 'waiting') {
+          pendingId.current = ev.request_id
           setState({ phase: 'waiting', requestId: ev.request_id, expiresAt: ev.expires_at })
         }
       })
@@ -43,6 +47,9 @@ export function useSignup() {
           break
         case 'expired':
           setState({ phase: 'expired' })
+          break
+        case 'cancelled':
+          setState({ phase: 'cancelled' })
           break
       }
     } catch (err) {
@@ -57,27 +64,37 @@ export function useSignup() {
         setState({ phase: 'error', message: 'Impossibile contattare il server. Riprova.' })
       }
     } finally {
-      if (controller.current === ac) controller.current = null
+      if (controller.current === ac) {
+        controller.current = null
+        pendingId.current = null
+      }
     }
+  }, [])
+
+  /** Annulla il signup in corso: avvisa il BE (torna IDLE subito) e chiude lo stream. */
+  const stop = useCallback((beacon: boolean) => {
+    if (pendingId.current) cancelSignup(pendingId.current, { beacon })
+    pendingId.current = null
+    controller.current?.abort()
+    controller.current = null
   }, [])
 
   const cancel = useCallback(() => {
-    controller.current?.abort()
-    controller.current = null
+    stop(false)
     setState({ phase: 'cancelled' })
-  }, [])
+  }, [stop])
 
   const reset = useCallback(() => setState({ phase: 'idle' }), [])
 
-  // chiusura pagina / smontaggio: chiude lo stream così il BE annulla il signup
+  // chiusura pagina / smontaggio: annulla il signup (sendBeacon parte anche a pagina in chiusura)
   useEffect(() => {
-    const abort = () => controller.current?.abort()
-    window.addEventListener('pagehide', abort)
+    const onPageHide = () => stop(true)
+    window.addEventListener('pagehide', onPageHide)
     return () => {
-      window.removeEventListener('pagehide', abort)
-      abort()
+      window.removeEventListener('pagehide', onPageHide)
+      stop(true)
     }
-  }, [])
+  }, [stop])
 
   return { state, start, cancel, reset }
 }

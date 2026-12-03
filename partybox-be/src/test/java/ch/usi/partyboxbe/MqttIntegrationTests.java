@@ -68,13 +68,19 @@ class MqttIntegrationTests {
 
     @AfterEach
     void disconnectDevice() throws Exception {
+        // uno scan arrivato al vero flusso di misura non deve lasciare il sistema occupato
+        SystemState state = stateService.current();
+        if (!state.isIdle()) {
+            stateService.cancel(state.requestId());
+        }
         device.disconnect();
         device.close();
     }
 
     @Test
     void deviceMessageReachesHandlerAsTypedDto() throws Exception {
-        String uid = "04A1B2C3";
+        // UID mai registrato: lo scan arriva al vero MeasurementService, che non deve avviare misure
+        String uid = "FB%06X".formatted(java.util.concurrent.ThreadLocalRandom.current().nextInt(0x1000000));
         byte[] payload = ("{\"uid\": \"" + uid + "\"}").getBytes(StandardCharsets.UTF_8);
         // l'adapter in ingresso si connette in modo asincrono all'avvio: ripubblica finché non arriva
         for (int i = 0; i < 20 && mockingDetails(scanHandler).getInvocations().stream()

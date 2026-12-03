@@ -21,6 +21,6 @@ public class WebSocketConfig implements WebSocketConfigurer {
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
         registry.addHandler(handler, PATH)
-                .setAllowedOrigins(props.cors().allowedOrigins().toArray(String[]::new));
+                .setAllowedOriginPatterns(props.cors().allowedOriginPatterns().toArray(String[]::new));
     }
 }

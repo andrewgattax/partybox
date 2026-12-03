@@ -32,6 +32,9 @@ public record PartyboxProperties(
     /** Misurazione: tempo massimo di attesa del risultato da A2. */
     public record Measurement(@NotNull @DurationMin(seconds = 1) Duration timeout) {}
 
-    /** Origini ammesse per REST e WebSocket (es. Vite dev server). */
-    public record Cors(@NotEmpty List<@NotEmpty String> allowedOrigins) {}
+    /**
+     * Origini del frontend ammesse per REST e WebSocket, come pattern di Spring
+     * ({@code *} vale qualsiasi host), es. {@code http://*:5173}: qualsiasi PC della rete sulla 5173.
+     */
+    public record Cors(@NotEmpty List<@NotEmpty String> allowedOriginPatterns) {}
 }

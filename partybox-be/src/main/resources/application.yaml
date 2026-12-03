@@ -52,8 +52,9 @@ partybox:
   measurement:
     timeout: 15s
   cors:
-    allowed-origins:
-      - http://localhost:5173
+    # frontend da qualsiasi host della rete, purché sulla porta 5173 (dev server o container)
+    allowed-origin-patterns:
+      - http://*:5173
 
   mqtt:
     broker-url: ${MQTT_BROKER_URL:tcp://localhost:1883}

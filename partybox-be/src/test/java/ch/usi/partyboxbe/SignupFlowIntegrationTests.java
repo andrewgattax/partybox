@@ -145,6 +145,26 @@ class SignupFlowIntegrationTests {
     }
 
     @Test
+    void explicitCancelReturnsToIdleImmediately() throws Exception {
+        try (SseStream stream = openSignup("Mario", "Rossi")) {
+            String requestId = requestIdOf(stream.next());
+
+            HttpResponse<String> cancel = http.send(
+                    HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/signup/" + requestId + "/cancel"))
+                            .POST(HttpRequest.BodyPublishers.noBody()).build(),
+                    HttpResponse.BodyHandlers.ofString());
+
+            assertThat(cancel.statusCode()).isEqualTo(204);
+            // subito, senza aspettare heartbeat o timeout
+            assertThat(stateService.current().isIdle()).isTrue();
+            SseEvent cancelled = stream.next();
+            assertThat(cancelled.name()).isEqualTo("cancelled");
+            assertThat(cancelled.data()).contains(requestId);
+            assertThat(stream.isClosedByServer()).isTrue();
+        }
+    }
+
+    @Test
     void closingTheStreamCancelsTheSignup() throws Exception {
         SseStream stream = openSignup("Mario", "Rossi");
         stream.next();

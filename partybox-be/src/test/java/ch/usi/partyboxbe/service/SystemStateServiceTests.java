@@ -62,7 +62,7 @@ class SystemStateServiceTests {
         var props = new PartyboxProperties(
                 new PartyboxProperties.Signup(Duration.ofSeconds(30), Duration.ofSeconds(5)),
                 new PartyboxProperties.Measurement(Duration.ofSeconds(15)),
-                new PartyboxProperties.Cors(List.of("http://localhost:5173")));
+                new PartyboxProperties.Cors(List.of("http://*:5173")));
         service = new SystemStateService(props, scheduler, Clock.fixed(NOW, ZoneOffset.UTC), events::add);
     }
 

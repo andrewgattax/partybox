@@ -2,6 +2,7 @@ package ch.usi.partyboxbe.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -75,6 +76,21 @@ class SignupControllerTests {
                 .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.code").value("system_busy"))
                 .andExpect(jsonPath("$.detail").value(containsString("misura")));
+    }
+
+    @Test
+    void cancelIsNoContentWithoutBody() throws Exception {
+        mvc.perform(post("/api/signup/{id}/cancel", REQUEST_ID))
+                .andExpect(status().isNoContent());
+        verify(signupService).cancel(REQUEST_ID);
+    }
+
+    @Test
+    void cancelWithInvalidIdIsBadRequest() throws Exception {
+        mvc.perform(post("/api/signup/non-un-uuid/cancel"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON));
+        verifyNoInteractions(signupService);
     }
 
     private static MockHttpServletRequestBuilder signup(String body) {

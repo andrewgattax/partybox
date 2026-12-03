@@ -3,6 +3,7 @@ package ch.usi.partyboxbe.service;
 import ch.usi.partyboxbe.dto.UserDto;
 import ch.usi.partyboxbe.dto.api.SignupTicket;
 import ch.usi.partyboxbe.dto.mqtt.NfcSignupMessage;
+import ch.usi.partyboxbe.event.SignupCancelledEvent;
 import ch.usi.partyboxbe.event.SignupCompletedEvent;
 import ch.usi.partyboxbe.event.SignupExpiredEvent;
 import ch.usi.partyboxbe.event.SignupFailedEvent;
@@ -97,13 +98,22 @@ public class SignupService {
         }
     }
 
-    /** Annulla il signup (client che chiude lo stream). Idempotente. */
+    /**
+     * Annulla il signup: il sistema torna subito IDLE e viene pubblicato {@link SignupCancelledEvent}.
+     * Idempotente: su una richiesta già conclusa (completata, fallita, scaduta, annullata) non fa nulla.
+     * Stesso lock dello scan, così un annullamento non può sovrapporsi a una registrazione in corso.
+     */
     public void cancel(UUID requestId) {
-        boolean wasPending = pending.remove(requestId) != null;
-        boolean wasActive = stateService.cancel(requestId);
-        if (wasPending || wasActive) {
-            log.info("[SIGNUP] Annullato dal client (richiesta {})", requestId);
+        synchronized (lock) {
+            boolean wasPending = pending.remove(requestId) != null;
+            boolean wasActive = stateService.cancel(requestId);
+            if (!wasPending && !wasActive) {
+                log.debug("[SIGNUP] Annullamento ignorato: richiesta {} non attiva", requestId);
+                return;
+            }
         }
+        log.info("[SIGNUP] Annullato dal client (richiesta {})", requestId);
+        events.publishEvent(new SignupCancelledEvent(requestId));
     }
 
     @EventListener

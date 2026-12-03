@@ -87,9 +87,12 @@ eventualmente REST). Solo il BE accede al DB.
 7. **Timeout** (default 30 s, configurabile): se non arriva nessuno scan, il BE
    annulla la richiesta, riporta A1 a `IDLE`, manda `expired` e chiude lo stream.
    Uno scan che arriva dopo la scadenza viene ignorato.
-8. **Annullamento**: se il client chiude la connessione (pagina chiusa,
-   `AbortController`), il BE annulla il signup pendente e riporta A1 a `IDLE`.
-   Non esiste un endpoint separato per annullare.
+8. **Annullamento**: il FE chiama `POST /api/signup/{request_id}/cancel` (bottone
+   Annulla; alla chiusura della pagina con `navigator.sendBeacon`). Il BE annulla
+   subito il signup, riporta tutto il sistema a `IDLE` (status ad A1, `status` sul
+   WebSocket) e manda `cancelled` sullo stream, se ancora aperto, poi lo chiude.
+   Come rete di sicurezza, se il client chiude lo stream senza chiamare cancel il
+   BE se ne accorge al primo heartbeat fallito (può volerci di più dietro un proxy).
 
 Esiste una sola richiesta di signup alla volta. Durante il signup non partono
 misurazioni.
@@ -155,12 +158,13 @@ Tutti i JSON (REST, SSE, MQTT, WS) sono in `snake_case`. Gli errori REST sono
 | Metodo | Path | Body | Risposte |
 |--------|------|------|----------|
 | `POST` | `/api/signup` | `{"first_name": "Mario", "last_name": "Rossi"}` | `200` stream SSE (vedi 5c) · `409` BE non `IDLE` · `400` dati non validi |
+| `POST` | `/api/signup/{request_id}/cancel` | — | `204` sempre, anche se il signup era già concluso (idempotente) · `400` `request_id` non UUID |
 | `GET` | `/api/leaderboard` | — | `200` stesso formato del messaggio WS `leaderboard` |
 | `GET` | `/api/status` | — | `200` `{"state": "IDLE" \| "SIGNUP" \| "MEASURING", "user_id"?, "expires_at"?}` |
 | `GET` | `/actuator/health` | — | `200` / `503` `{"status": "UP" \| "DOWN", "components": {"db": ..., "mqtt": ...}}` (senza dettagli) |
 
-CORS: `/api/**` e `/ws` accettano le origini di `partybox.cors.allowed-origins`
-(default `http://localhost:5173`, il dev server di Vite).
+CORS: `/api/**` e `/ws` accettano le origini di `partybox.cors.allowed-origin-patterns`
+(default `http://*:5173`: qualsiasi host della rete sulla porta 5173, dev server o container).
 
 ## 5c. Stream SSE del signup
 
@@ -180,13 +184,18 @@ data: {"request_id": "uuid", "reason": "already_registered" | "internal_error"}
 
 event: expired
 data: {"request_id": "uuid"}
+
+event: cancelled
+data: {"request_id": "uuid"}
 ```
 
 - Il primo evento è sempre `waiting`. Poi arriva **uno solo** tra `done`,
-  `failed` ed `expired`, e il BE chiude lo stream.
+  `failed`, `expired` e `cancelled`, e il BE chiude lo stream.
 - Ogni 5 s il BE manda un commento SSE (`:ping`) come heartbeat: il client lo
   ignora. Serve al BE per accorgersi che il client ha chiuso lo stream.
-- La chiusura dello stream lato client annulla il signup (vedi 3.2, punto 8).
+- Annullare: `POST /api/signup/{request_id}/cancel` (vedi 3.2, punto 8). Il
+  `request_id` arriva solo a chi ha avviato il signup, quindi fa anche da token.
+  Chiudere lo stream senza cancel annulla comunque, ma solo al heartbeat fallito.
 - Gli esiti del signup arrivano **solo** al client che ha fatto la richiesta.
   Non vengono trasmessi sul WebSocket.
 

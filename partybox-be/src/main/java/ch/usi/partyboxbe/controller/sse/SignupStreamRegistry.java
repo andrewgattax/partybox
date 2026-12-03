@@ -4,6 +4,7 @@ import ch.usi.partyboxbe.config.PartyboxProperties;
 import ch.usi.partyboxbe.config.SchedulingConfig;
 import ch.usi.partyboxbe.dto.api.SignupStreamEvents;
 import ch.usi.partyboxbe.dto.api.SignupTicket;
+import ch.usi.partyboxbe.event.SignupCancelledEvent;
 import ch.usi.partyboxbe.event.SignupCompletedEvent;
 import ch.usi.partyboxbe.event.SignupExpiredEvent;
 import ch.usi.partyboxbe.event.SignupFailedEvent;
@@ -25,10 +26,12 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /**
  * Stream SSE aperti dal signup, uno per {@code requestId}. Traduce gli eventi di esito in
- * eventi SSE ({@code done}, {@code failed}, {@code expired}) e chiude lo stream.
+ * eventi SSE ({@code done}, {@code failed}, {@code expired}, {@code cancelled}) e chiude lo stream.
  *
- * <p>Ogni stream ha un heartbeat (commento SSE) perché Tomcat si accorge che il client ha
- * chiuso la connessione solo quando prova a scrivere: la scrittura fallita annulla il signup.
+ * <p>Il FE annulla esplicitamente con {@code POST /api/signup/{id}/cancel}. Come rete di sicurezza
+ * ogni stream ha un heartbeat (commento SSE): Tomcat si accorge che il client ha chiuso la
+ * connessione solo scrivendo, e la scrittura fallita annulla il signup. Dietro un proxy (es. la
+ * porta pubblicata da Docker) può però accorgersene solo dopo diversi heartbeat.
  */
 @Slf4j
 @Component
@@ -86,6 +89,11 @@ public class SignupStreamRegistry {
     @EventListener
     public void onExpired(SignupExpiredEvent event) {
         finish(event.requestId(), "expired", new SignupStreamEvents.Expired(event.requestId()));
+    }
+
+    @EventListener
+    public void onCancelled(SignupCancelledEvent event) {
+        finish(event.requestId(), "cancelled", new SignupStreamEvents.Cancelled(event.requestId()));
     }
 
     /** Per i test: numero di stream aperti. */

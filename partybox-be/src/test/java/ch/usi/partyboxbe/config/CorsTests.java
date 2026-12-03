@@ -18,7 +18,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
-/** CORS su /api/** per il FE Vite (application.yaml: http://localhost:5173). */
+/** CORS su /api/** per il FE (application.yaml: http://*:5173, qualsiasi host sulla 5173). */
 @WebMvcTest(LeaderboardController.class)
 class CorsTests {
 
@@ -45,6 +45,25 @@ class CorsTests {
         mvc.perform(get("/api/leaderboard").header(HttpHeaders.ORIGIN, FE))
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, FE));
+    }
+
+    @Test
+    void frontendOnAnotherLanHostIsAllowed() throws Exception {
+        for (String origin : new String[] {"http://192.168.1.50:5173", "http://127.0.0.1:5173", "http://partybox.local:5173"}) {
+            mvc.perform(options("/api/signup")
+                            .header(HttpHeaders.ORIGIN, origin)
+                            .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST"))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, origin));
+        }
+    }
+
+    @Test
+    void otherPortsAreRejected() throws Exception {
+        mvc.perform(options("/api/leaderboard")
+                        .header(HttpHeaders.ORIGIN, "http://192.168.1.50:3000")
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "GET"))
+                .andExpect(status().isForbidden());
     }
 
     @Test

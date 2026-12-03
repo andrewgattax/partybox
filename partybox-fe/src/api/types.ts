@@ -86,3 +86,4 @@ export type SignupEvent =
   | { event: 'done'; request_id: string; user_id: number }
   | { event: 'failed'; request_id: string; reason: SignupFailReason }
   | { event: 'expired'; request_id: string }
+  | { event: 'cancelled'; request_id: string }

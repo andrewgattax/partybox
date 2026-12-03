@@ -43,13 +43,15 @@ La storia dei vecchi repo separati è conservata sotto ogni sottocartella (`git 
   Dettagli e struttura in `partybox-fe/README.md`.
   - In Docker: `Dockerfile` (build Vite + nginx, `VITE_API_URL` come build arg) e `nginx.conf` (fallback SPA).
     Il container `partybox-frontend` usa la porta 5173 come il dev server: non avviarli insieme.
-  - Comandi: `npm run dev` (http://localhost:5173, l'origine ammessa dal CORS del BE) · `npm run build`
+  - Comandi: `npm run dev` (http://localhost:5173: il CORS del BE accetta qualsiasi host sulla 5173) · `npm run build`
     (tsc + vite) · `npm run lint` (oxlint). Richiede il backend avviato.
-  - `VITE_API_URL` (default `http://localhost:8080`, override in `.env.local`) per REST/SSE; il WebSocket
-    usa lo stesso host su `/ws`.
+  - `VITE_API_URL` (override in `.env.local` o build arg) per REST/SSE; il WebSocket usa lo stesso host su
+    `/ws`. Se vuoto (default): stesso host da cui il browser ha caricato la pagina, porta 8080 (`src/config.ts`).
   - Leaderboard e stato via WebSocket nativo (`hooks/useLiveFeed.ts`, riconnessione con backoff 1s→30s).
     Signup via `fetch` + `ReadableStream` (non `EventSource`, che fa solo GET) in `api/sse.ts` e
-    `hooks/useSignup.ts`; annullare chiude la connessione e il BE torna `IDLE` al primo heartbeat fallito.
+    `hooks/useSignup.ts`; annullare chiama `POST /api/signup/{id}/cancel` (anche con `sendBeacon` alla
+    chiusura della pagina) e il BE torna subito `IDLE`. Il heartbeat SSE resta solo come rete di sicurezza:
+    dietro la porta pubblicata da Docker può metterci ~20 s ad accorgersi che il client è sparito.
   - Test manuale: simulatori di `partybox-sim/` al posto degli Arduino (vedi README del FE).
 - `partybox-sim/` — simulatori CLI Node degli Arduino (`npm run reader` = A1 NFC, `npm run sensor` = A2
   etilometro), secondo il contratto MQTT. Loggano ogni cambio di stato con il colore teorico del LED
@@ -58,8 +60,10 @@ La storia dei vecchi repo separati è conservata sotto ogni sottocartella (`git 
 - `compose.yaml` (radice) — stack completo: MySQL 8.4 (`3306`, db/user/password `partybox`), Mosquitto 2
   (`1883`, `9001` WebSocket, anonimo), backend (`8080`) e frontend (`5173`, nginx). Le immagini di backend e
   frontend si buildano dai Dockerfile delle rispettive cartelle. Dati in `docker/` (config di Mosquitto
-  versionata, dati di MySQL/Mosquitto ignorati da git). Il backend in Docker accetta CORS da
-  `localhost:5173` e `127.0.0.1:5173` (`PARTYBOX_CORS_ALLOWEDORIGINS`).
+  versionata, dati di MySQL/Mosquitto ignorati da git). Il backend accetta CORS e WebSocket da qualsiasi
+  host sulla porta 5173 (`partybox.cors.allowed-origin-patterns: http://*:5173`), così il frontend può
+  girare su un altro PC della rete. Il FE cerca il backend sullo stesso host della pagina (porta 8080):
+  `VITE_API_URL=http://<ip-backend>:8080` serve solo se FE e BE sono su macchine diverse.
   - Tutto: `docker compose up -d --build --wait`.
   - Sviluppo di backend o frontend in locale: `docker compose up -d --wait mysql mosquitto`.
 - `README.md` (radice) — panoramica breve e avvio; tenerlo corto.
