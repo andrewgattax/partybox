@@ -1,0 +1,35 @@
+# Infrastruttura locale per il backend: MySQL + broker MQTT (Mosquitto).
+# Avvio: docker compose up -d   ·   Stop: docker compose down
+# I dati persistono in ./docker/** (cartelle locali, ignorate da git).
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: partybox-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-partybox}
+      MYSQL_USER: ${MYSQL_USER:-partybox}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-partybox}
+      TZ: Europe/Zurich
+    ports:
+      - "3306:3306"
+    volumes:
+      - ./docker/mysql/data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p${MYSQL_ROOT_PASSWORD:-root}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: partybox-mosquitto
+    restart: unless-stopped
+    ports:
+      - "1883:1883"   # MQTT (Arduino + backend)
+      - "9001:9001"   # MQTT su WebSocket (debug da browser)
+    volumes:
+      - ./docker/mosquitto/config:/mosquitto/config
+      - ./docker/mosquitto/data:/mosquitto/data
+      - ./docker/mosquitto/log:/mosquitto/log
