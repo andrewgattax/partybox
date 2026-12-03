@@ -20,7 +20,7 @@ alla volta. Ogni capitolo è autonomo, compila, ha i suoi test e lascia il backe
 | 5 | Leaderboard e API di lettura | ✅ fatto |
 | 6 | Flusso di misurazione | ✅ fatto |
 | 7 | Signup con SSE | ✅ fatto |
-| 8 | WebSocket verso il FE | ⬜ |
+| 8 | WebSocket verso il FE | ✅ fatto |
 | 9 | Rifiniture (CORS, health, logging) | ⬜ |
 
 ---
@@ -528,22 +528,26 @@ Feedback ad A1 (`mqtt/outbound/SignupDeviceListener`): `done` → `OK` con il no
   registrata, `expired` (timeout corto), secondo signup → 409 e chiusura del client (stato di nuovo
   `IDLE` grazie al heartbeat).
 
-## Capitolo 8 — WebSocket verso il FE
+## Capitolo 8 — WebSocket verso il FE ✅
 
-Obiettivo: PROJECT_SPECS §5d. **[PROPOSTA]** WebSocket puro (`TextWebSocketHandler`), non STOMP. Il
+Obiettivo: PROJECT_SPECS §5d. WebSocket puro (`TextWebSocketHandler`), non STOMP. Il
 contratto è già "un JSON con campo `type`", il FE React lo consuma con l'API nativa `WebSocket`
 senza librerie, e non servono destinazioni multiple.
 
 - Endpoint `/ws`, `allowedOrigins` da `partybox.cors.allowed-origins`.
 - **`WebSocketSessionRegistry`**: sessioni in un `ConcurrentHashMap`, ognuna avvolta in
-  `ConcurrentWebSocketSessionDecorator` (gli invii arrivano da thread diversi: MQTT, timer, HTTP).
+  `ConcurrentWebSocketSessionDecorator` (gli invii arrivano da thread diversi: MQTT, timer, HTTP),
+  con limiti 5s / 512 KB: un client lento viene chiuso invece di rallentare gli altri.
   `broadcast(WsMessage)` serializza una volta sola e invia a tutti. Le sessioni chiuse o in errore
-  vengono rimosse.
+  vengono chiuse e rimosse.
 - Alla connessione: snapshot `leaderboard` e `status` alla sola nuova sessione.
 - Il messaggio `status` va costruito da `SystemStateService.current()` e non dall'evento, per lo
   stesso motivo del `DeviceStatusListener` (capitolo 4).
-- **Messaggi** (`dto/ws/`): interfaccia sealed `WsMessage` con un record per `type` e serializzazione
-  polimorfica via `@JsonTypeInfo(use = NAME, property = "type")`.
+- **Messaggi** (`dto/ws/WsMessage`): interfaccia sealed con un record annidato per `type`
+  (`WsLeaderboard`, `WsStatus`, `WsMeasureStarted`, `WsMeasureResult`, `WsMeasureFailed`,
+  `WsCardUnknown`: prefisso `Ws` per non confonderli con i DTO MQTT) e serializzazione polimorfica
+  via `@JsonTypeInfo(use = NAME, property = "type")`. Si serializza con `writerFor(WsMessage.class)`,
+  altrimenti il campo `type` non viene aggiunto.
 - **Listener**:
 
   | Evento | Messaggio WS |
@@ -555,12 +559,16 @@ senza librerie, e non servono destinazioni multiple.
   | `UnknownCardScannedEvent` | `card_unknown` |
 
   Gli esiti del signup **non** passano dal WebSocket (vanno solo sullo stream SSE).
+  Classe: `websocket/WebSocketEventListener`.
+- Ordine dei messaggi per una misura riuscita: `status` (MEASURING), `measure_started`,
+  `status` (IDLE), `measure_result`, `leaderboard`.
 - I messaggi in ingresso dal client vengono ignorati (canale solo server → client).
 
 **Definition of done**
-- Integration test con un client WebSocket Java (`StandardWebSocketClient`): snapshot alla
+- Integration test (`WebSocketIntegrationTests`) con `StandardWebSocketClient`: snapshot alla
   connessione; una misura completata produce `measure_result` e `leaderboard`; due client ricevono
-  entrambi il broadcast.
+  entrambi il broadcast; ordine dei messaggi; `card_unknown`. Più unit test di JSON esatto
+  (`WsMessageTests`), registry e listener.
 
 ## Capitolo 9 — Rifiniture
 
