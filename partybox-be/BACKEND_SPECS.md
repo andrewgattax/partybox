@@ -16,7 +16,7 @@ alla volta. Ogni capitolo è autonomo, compila, ha i suoi test e lascia il backe
 | 1 | Fondamenta: package, configurazione, JSON, exception handling | ✅ fatto |
 | 2 | Utenti: dominio, validazione, repository | ✅ fatto |
 | 3 | Messaggistica MQTT tipizzata (inbound + outbound) | ✅ fatto |
-| 4 | Macchina a stati del sistema + status ai dispositivi | ⬜ |
+| 4 | Macchina a stati del sistema + status ai dispositivi | ✅ fatto |
 | 5 | Leaderboard e API di lettura | ⬜ |
 | 6 | Flusso di misurazione | ⬜ |
 | 7 | Signup con SSE | ⬜ |
@@ -335,7 +335,7 @@ nei service.
 - Integration test: un client Paho pubblica su `nfc/scan` e l'handler riceve il DTO; `DevicePublisher`
   pubblica uno status retained che un client in ritardo riceve.
 
-## Capitolo 4 — Macchina a stati del sistema
+## Capitolo 4 — Macchina a stati del sistema ✅
 
 Obiettivo: un'unica fonte di verità sullo stato (PROJECT_SPECS §4), thread-safe, con timeout.
 
@@ -343,10 +343,15 @@ Obiettivo: un'unica fonte di verità sullo stato (PROJECT_SPECS §4), thread-saf
 ```java
 public enum Phase { IDLE, SIGNUP, MEASURING }
 
-public record SystemState(Phase phase, UUID requestId, Long userId, Instant expiresAt) {
+public record SystemState(Phase phase, UUID requestId, Long userId, String userName, Instant expiresAt) {
     static SystemState idle() { ... }
+    static SystemState signup(UUID requestId, Instant expiresAt) { ... }
+    static SystemState measuring(UUID requestId, long userId, String userName, Instant expiresAt) { ... }
 }
 ```
+
+`userName` ("Mario Rossi") serve al display di A2 e ai messaggi WS: così i listener non devono
+rileggere l'utente dal DB. Il tempo viene da un bean `Clock` (`config/TimeConfig`), fissabile nei test.
 
 **`SystemStateService`**:
 - Lo stato corrente sta in un campo protetto da un lock. Ogni transizione è atomica:
@@ -355,7 +360,7 @@ public record SystemState(Phase phase, UUID requestId, Long userId, Instant expi
   - `SystemState current()`
   - `SystemState beginSignup()`: da `IDLE` a `SIGNUP` con un nuovo `requestId` e scadenza
     `now + signup.timeout`, altrimenti `SystemBusyException`.
-  - `SystemState beginMeasurement(long userId)`: da `IDLE` a `MEASURING`, altrimenti
+  - `SystemState beginMeasurement(long userId, String userName)`: da `IDLE` a `MEASURING`, altrimenti
     `SystemBusyException`.
   - `void complete(UUID requestId)`: torna a `IDLE` **solo** se `requestId` è quello corrente,
     altrimenti `StaleRequestException`.
@@ -366,17 +371,22 @@ public record SystemState(Phase phase, UUID requestId, Long userId, Instant expi
   `expire` su un `requestId` non più corrente non fa nulla. Questo protegge dalla corsa
   timeout/completamento.
 - Ogni transizione pubblica `SystemStateChangedEvent(previous, current, reason)`. `reason` è uno tra
-  `STARTED`, `COMPLETED`, `CANCELLED`, `EXPIRED`.
+  `STARTED`, `COMPLETED` (operazione conclusa, anche con esito negativo), `CANCELLED`, `EXPIRED`.
+  Helper `event.isExpiryOf(Phase)` per i capitoli 6 e 7.
+- Un'eccezione di un listener durante la scadenza viene loggata nel thread del timer, non persa.
 - Gli eventi si pubblicano **fuori** dal blocco critico.
 
 **Status ai dispositivi** (`mqtt/outbound/DeviceStatusListener`):
 - Su `SystemStateChangedEvent` pubblica lo status retained per A1 e A2, mappando i valori di
-  `Phase`:
+  `Phase`. Pubblica lo stato **corrente** (`SystemStateService.current()`), letto sotto un proprio
+  lock, e non quello dell'evento: gli eventi escono dal lock della macchina a stati e due
+  transizioni ravvicinate possono arrivare in ordine inverso. Così l'ultimo retained sul broker è
+  sempre quello vero.
 
   | Phase | `nfc/status` | `sensor/status` |
   |-------|--------------|-----------------|
   | `IDLE` | `IDLE` | `IDLE` |
-  | `SIGNUP` | `SIGNUP` + `request_id` + `expires_in_s` | `IDLE` |
+  | `SIGNUP` | `SIGNUP` + `request_id` + `expires_in_s` (arrotondato per eccesso, min 0) | `IDLE` |
   | `MEASURING` | `BUSY` | `MEASURING` + `user_id` + `name` |
 
 - All'avvio (`ApplicationReadyEvent`) pubblica `IDLE` su entrambi, così un retained rimasto da
@@ -419,7 +429,7 @@ Obiettivo: PROJECT_SPECS §3.1 end-to-end.
   2. Se lo stato non è `IDLE`: pubblica `ScanRejectedEvent(BUSY)` e termina **senza** lanciare
      eccezioni (è un caso previsto, non un errore).
   3. Se la card non è registrata: pubblica `UnknownCardScannedEvent(uid)` e termina.
-  4. Altrimenti chiama `beginMeasurement(userId)` e pubblica `MeasurementStartedEvent(requestId,
+  4. Altrimenti chiama `beginMeasurement(userId, "Nome Cognome")` e pubblica `MeasurementStartedEvent(requestId,
      user)`. Se `beginMeasurement` lancia `SystemBusyException` (corsa con un altro scan), si
      comporta come al punto 2.
 - `void onMeasureResult(MeasureResultMessage msg)` (`@Transactional`, handler di
@@ -511,6 +521,8 @@ senza librerie, e non servono destinazioni multiple.
   `broadcast(WsMessage)` serializza una volta sola e invia a tutti. Le sessioni chiuse o in errore
   vengono rimosse.
 - Alla connessione: snapshot `leaderboard` e `status` alla sola nuova sessione.
+- Il messaggio `status` va costruito da `SystemStateService.current()` e non dall'evento, per lo
+  stesso motivo del `DeviceStatusListener` (capitolo 4).
 - **Messaggi** (`dto/ws/`): interfaccia sealed `WsMessage` con un record per `type` e serializzazione
   polimorfica via `@JsonTypeInfo(use = NAME, property = "type")`.
 - **Listener**:

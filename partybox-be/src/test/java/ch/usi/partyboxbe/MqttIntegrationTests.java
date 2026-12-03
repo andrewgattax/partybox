@@ -13,6 +13,8 @@ import ch.usi.partyboxbe.mqtt.MqttGateway;
 import ch.usi.partyboxbe.mqtt.MqttProperties;
 import ch.usi.partyboxbe.mqtt.inbound.NfcScanHandler;
 import ch.usi.partyboxbe.mqtt.outbound.DevicePublisher;
+import ch.usi.partyboxbe.model.SystemState;
+import ch.usi.partyboxbe.service.SystemStateService;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
@@ -44,6 +46,7 @@ class MqttIntegrationTests {
     @Autowired MqttProperties props;
     @Autowired DevicePublisher publisher;
     @Autowired MqttGateway gateway;
+    @Autowired SystemStateService stateService;
     @Autowired @Qualifier("mqttErrorChannel") SubscribableChannel mqttErrorChannel;
     @MockitoSpyBean NfcScanHandler scanHandler;
 
@@ -134,5 +137,28 @@ class MqttIntegrationTests {
         } finally {
             mqttErrorChannel.unsubscribe(collector);
         }
+    }
+
+    @Test
+    void retainedStatusFollowsStateMachine() throws Exception {
+        BlockingQueue<String> nfc = new LinkedBlockingQueue<>();
+        BlockingQueue<String> sensor = new LinkedBlockingQueue<>();
+        device.subscribe(props.topics().nfcStatus(), 1, (t, m) -> nfc.add(new String(m.getPayload(), StandardCharsets.UTF_8)));
+        device.subscribe(props.topics().sensorStatus(), 1, (t, m) -> sensor.add(new String(m.getPayload(), StandardCharsets.UTF_8)));
+        nfc.poll(2, TimeUnit.SECONDS); // retained IDLE corrente, se presente
+        sensor.poll(2, TimeUnit.SECONDS);
+        nfc.clear();
+        sensor.clear();
+
+        SystemState measuring = stateService.beginMeasurement(42, "Mario Rossi");
+        try {
+            assertThat(nfc.poll(5, TimeUnit.SECONDS)).isEqualTo("{\"state\":\"BUSY\"}");
+            assertThat(sensor.poll(5, TimeUnit.SECONDS))
+                    .isEqualTo("{\"state\":\"MEASURING\",\"user_id\":42,\"name\":\"Mario Rossi\"}");
+        } finally {
+            stateService.cancel(measuring.requestId());
+        }
+        assertThat(nfc.poll(5, TimeUnit.SECONDS)).isEqualTo("{\"state\":\"IDLE\"}");
+        assertThat(sensor.poll(5, TimeUnit.SECONDS)).isEqualTo("{\"state\":\"IDLE\"}");
     }
 }
