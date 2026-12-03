@@ -83,12 +83,15 @@ public class SignupService {
 
         try {
             UserDto user = userService.register(data.firstName(), data.lastName(), uid.value());
+            log.info("[SIGNUP] Completato: card {} associata a {} (utente {}, richiesta {})",
+                    uid, user.fullName(), user.id(), requestId);
             events.publishEvent(new SignupCompletedEvent(requestId, user));
         } catch (CardAlreadyRegisteredException e) {
-            log.info("[SIGNUP] Card {} già registrata (richiesta {})", uid, requestId);
+            log.info("[SIGNUP] Fallito: card {} già registrata (richiesta {})", uid, requestId);
             events.publishEvent(new SignupFailedEvent(requestId, SignupFailedEvent.Reason.ALREADY_REGISTERED));
         } catch (RuntimeException e) {
             // il signup è già chiuso: il client deve comunque ricevere un esito
+            log.error("[SIGNUP] Fallito per errore interno (richiesta {})", requestId);
             events.publishEvent(new SignupFailedEvent(requestId, SignupFailedEvent.Reason.INTERNAL_ERROR));
             throw e;
         }

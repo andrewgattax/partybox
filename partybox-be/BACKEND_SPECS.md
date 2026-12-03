@@ -21,7 +21,7 @@ alla volta. Ogni capitolo è autonomo, compila, ha i suoi test e lascia il backe
 | 6 | Flusso di misurazione | ✅ fatto |
 | 7 | Signup con SSE | ✅ fatto |
 | 8 | WebSocket verso il FE | ✅ fatto |
-| 9 | Rifiniture (CORS, health, logging) | ⬜ |
+| 9 | Rifiniture (CORS, health, logging) | ✅ fatto |
 
 ---
 
@@ -570,14 +570,23 @@ senza librerie, e non servono destinazioni multiple.
   entrambi il broadcast; ordine dei messaggi; `card_unknown`. Più unit test di JSON esatto
   (`WsMessageTests`), registry e listener.
 
-## Capitolo 9 — Rifiniture
+## Capitolo 9 — Rifiniture ✅
 
-- **CORS** per `/api/**` da `partybox.cors.allowed-origins` (Vite dev server su `localhost:5173`).
-- **Actuator**: `health` con indicatori DB e MQTT custom (connessione del client Paho), esposto solo
-  `health`.
-- **Log**: una riga INFO per ogni transizione di stato e per ogni esito di misura/signup, con il
-  `request_id` nel messaggio (o in MDC), così un flusso si ricostruisce dal log.
-- **Aggiornare `PROJECT_SPECS.md`**: togliere i `[PROPOSTA]` dai contratti implementati.
+- **CORS** (`config/WebConfig`) per `/api/**` da `partybox.cors.allowed-origins` (Vite dev server su
+  `localhost:5173`): metodi GET/POST/OPTIONS, header `Content-Type`/`Accept`. `WebConfig` abilita anche
+  `PartyboxProperties`, perché i `@WebMvcTest` caricano i `WebMvcConfigurer`.
+- **Actuator**: esposto solo `/actuator/health`, con lo stato dei componenti (`show-components: always`)
+  ma senza dettagli (`show-details: never`). Componente `mqtt` custom (`mqtt/MqttHealthIndicator`):
+  l'adapter Paho non espone lo stato della connessione, quindi lo si ricava dai suoi eventi
+  (`MqttSubscribedEvent` → UP, `MqttConnectionFailedEvent` → DOWN), considerando solo l'adapter in
+  ingresso (quello che riceve dagli Arduino).
+- **Log**: `request_id` nel messaggio (non MDC) per ogni transizione di stato (`[STATE]`) e ogni esito
+  (`[MEASURE]`, `[SIGNUP]`: avviato / completato / fallito / scaduto / annullato), così un flusso si
+  ricostruisce con un `grep` sul `request_id`.
+- `PROJECT_SPECS.md`: tolti i `[PROPOSTA]` dai contratti implementati, schema DB allineato a quello reale.
+
+**Test**: CORS (`CorsTests`), indicatore MQTT (`MqttHealthIndicatorTests`), `/actuator/health` con db e
+mqtt UP sul contesto completo (`PartyboxBeApplicationTests`).
 
 ---
 

@@ -102,7 +102,8 @@ public class MeasurementService {
         UserDto user = userService.getById(result.userId());
         int value = result.valueMv();
         if (value < 0 || value > MAX_VALUE_MV) {
-            log.warn("[MEASURE] Valore fuori scala {} mV per l'utente {}, misura scartata", value, user.id());
+            log.warn("[MEASURE] Fallita: valore fuori scala {} mV per {} (utente {}, richiesta {})",
+                    value, user.fullName(), user.id(), result.requestId());
             events.publishEvent(new MeasurementFailedEvent(
                     result.requestId(), user, MeasurementFailedEvent.Reason.INVALID_VALUE));
             return;
@@ -121,7 +122,8 @@ public class MeasurementService {
         }
         SystemState expired = event.previous();
         UserDto user = userService.getById(expired.userId());
-        log.warn("[MEASURE] Nessun risultato da A2 per {} (richiesta {}): timeout", user.fullName(), expired.requestId());
+        log.warn("[MEASURE] Fallita: nessun risultato da A2 per {} (utente {}, richiesta {})",
+                user.fullName(), user.id(), expired.requestId());
         events.publishEvent(new MeasurementFailedEvent(
                 expired.requestId(), user, MeasurementFailedEvent.Reason.TIMEOUT));
     }

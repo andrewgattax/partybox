@@ -34,6 +34,17 @@ spring:
         jdbc:
           time_zone: UTC
 
+# Actuator: solo /actuator/health, con lo stato dei componenti (db, mqtt, ...) ma senza dettagli
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-components: always
+      show-details: never
+
 partybox:
   signup:
     timeout: 30s
