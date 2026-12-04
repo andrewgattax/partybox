@@ -4,7 +4,7 @@ import { CountUp } from '../components/leaderboard/CountUp'
 import { FitText } from '../components/leaderboard/FitText'
 import { TopTakeover } from '../components/leaderboard/TopTakeover'
 import { useFlip } from '../components/leaderboard/useFlip'
-import { mgL } from '../format'
+import { mgL, pad } from '../format'
 import type { LiveFeed } from '../hooks/useLiveFeed'
 import '@fontsource/poppins/600.css'
 import '@fontsource/poppins/600-italic.css'
@@ -173,9 +173,6 @@ export function LeaderboardPage({ feed }: { feed: LiveFeed }) {
     </div>
   )
 }
-
-/** Posizione a due cifre, come sui tabelloni: 1 → "01". */
-const pad = (n: number) => String(n).padStart(2, '0')
 
 function Row(props: {
   entry: LeaderboardEntry

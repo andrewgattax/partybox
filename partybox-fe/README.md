@@ -34,10 +34,11 @@ Valori calcolati dal backend: sul TV solo **mg/l**; in dashboard mg/l e **percen
   Premere **`T`** sulla pagina per provare l'annuncio con il primo attuale.
 - **`/dashboard/users`** — tab Utenti: elenco con ricerca, modifica del nome, eliminazione, reset di tutte le
   misure o di tutte le registrazioni (pulsanti con conferma a doppio click, disattivi durante misura o signup).
-- **`/dashboard`** — portatile dell'operatore, tema Ayu Dark. Pannello "Stato del sistema" colorato come il LED,
+- **`/dashboard`** — portatile dell'operatore, nello stesso stile del tabellone (viola a fasce diagonali,
+  Poppins, celle inclinate con il gradino, accenti oro), più contenuto. Pannello "Stato del sistema" colorato come il LED,
   registrazione utenti, stato in tempo reale dei due Arduino
   (online/offline, stato comandato dal BE, colore teorico del LED, ultimo evento), log di registrazioni
-  e misure, classifica compatta.
+  e misure, classifica compatta (il tabellone in miniatura, primi tre in oro/argento/bronzo).
 
 ## Struttura
 

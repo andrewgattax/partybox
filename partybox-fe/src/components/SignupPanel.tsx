@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useState, type FormEvent } from 'react'
 import type { Phase } from '../api/types'
 import { useCountdown } from '../hooks/useCountdown'
 import { useSignup, type SignupState } from '../hooks/useSignup'
@@ -18,6 +18,17 @@ export function SignupPanel({ systemState }: { systemState: Phase | undefined })
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
   const [localErrors, setLocalErrors] = useState<Partial<Record<Field, string>>>({})
+  // dopo una registrazione il form torna con il cursore sul nome, pronto per il prossimo
+  const [focusFirst, setFocusFirst] = useState(false)
+
+  // registrazione riuscita: si vede già nei log, quindi si torna subito al form vuoto (deciso nel
+  // render, così l'esito non compare nemmeno per un frame)
+  if (state.phase === 'done') {
+    reset()
+    setFirstName('')
+    setLastName('')
+    setFocusFirst(true)
+  }
 
   const active = state.phase === 'submitting' || state.phase === 'waiting'
   const serverErrors: Partial<Record<string, string>> =
@@ -38,22 +49,12 @@ export function SignupPanel({ systemState }: { systemState: Phase | undefined })
     void start({ first_name: first, last_name: last })
   }
 
-  const again = () => {
-    reset()
-    setFirstName('')
-    setLastName('')
-  }
-
   return (
     <section className="panel signup" aria-labelledby="signup-title">
       <h2 id="signup-title">Registra un nuovo utente</h2>
 
       {state.phase === 'waiting' ? (
         <Waiting expiresAt={state.expiresAt} name={`${firstName.trim()} ${lastName.trim()}`} onCancel={cancel} />
-      ) : state.phase === 'done' ? (
-        <Outcome tone="ok" title="Registrazione completata!" onAgain={again} againLabel="Registra un'altra card">
-          Ciao {firstName.trim()}! Ora appoggia la card sul lettore per fare la tua prima misura.
-        </Outcome>
       ) : (
         <form onSubmit={onSubmit} noValidate>
           <p className="signup__intro">Inserisci nome e cognome, poi fai appoggiare la card NFC sul lettore.</p>
@@ -65,6 +66,7 @@ export function SignupPanel({ systemState }: { systemState: Phase | undefined })
             error={errorFor('first_name')}
             disabled={active}
             autoComplete="given-name"
+            autoFocus={focusFirst}
           />
           <TextField
             id="last_name"
@@ -163,24 +165,6 @@ function Waiting({ expiresAt, name, onCancel }: { expiresAt: string; name: strin
   )
 }
 
-function Outcome(props: {
-  tone: 'ok'
-  title: string
-  children: ReactNode
-  onAgain: () => void
-  againLabel: string
-}) {
-  return (
-    <div className={`outcome outcome--${props.tone}`} role="status">
-      <p className="outcome__title">{props.title}</p>
-      <p>{props.children}</p>
-      <button type="button" className="btn btn--primary" onClick={props.onAgain}>
-        {props.againLabel}
-      </button>
-    </div>
-  )
-}
-
 function TextField(props: {
   id: Field
   label: string
@@ -189,12 +173,14 @@ function TextField(props: {
   error?: string
   disabled: boolean
   autoComplete: string
+  autoFocus?: boolean
 }) {
   const errId = `${props.id}-error`
   return (
     <div className={`field${props.error ? ' field--error' : ''}`}>
       <label htmlFor={props.id}>{props.label}</label>
       <input
+        autoFocus={props.autoFocus}
         id={props.id}
         name={props.id}
         value={props.value}

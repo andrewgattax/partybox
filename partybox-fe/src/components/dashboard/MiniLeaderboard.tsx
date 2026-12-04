@@ -1,7 +1,9 @@
 import type { LeaderboardEntry } from '../../api/types'
-import { mgL } from '../../format'
+import { mgL, pad } from '../../format'
 
-/** Classifica compatta per il monitoraggio (top 10). */
+const MEDALS = ['gold', 'silver', 'bronze'] as const
+
+/** Classifica compatta per il monitoraggio (top 10): il tabellone del TV in miniatura. */
 export function MiniLeaderboard({ entries, highlightUserId }: { entries: LeaderboardEntry[] | null; highlightUserId: number | null }) {
   return (
     <section className="card" aria-labelledby="mini-title">
@@ -16,23 +18,43 @@ export function MiniLeaderboard({ entries, highlightUserId }: { entries: Leaderb
       ) : entries.length === 0 ? (
         <p className="empty">Classifica vuota.</p>
       ) : (
-        <table className="mini">
-          <tbody>
-            {entries.slice(0, 10).map((e) => (
-              <tr key={e.user_id} className={e.user_id === highlightUserId ? 'is-latest' : undefined}>
-                <td className="mini__rank">{e.rank}</td>
-                <td>
-                  {e.first_name} {e.last_name}
-                </td>
-                <td className="mini__value" title={`${e.last_value_mv} mV`}>
-                  {mgL(e.last_mg_l)} mg/l
-                </td>
-                <td className="mini__pct">{e.last_percent}%</td>
-                <td className="mini__count">×{e.measurements_count}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <ol className="mini">
+          <li className="mini__head" aria-hidden>
+            <span className="mini__cell mini__cell--rank">
+              <span>Pos.</span>
+            </span>
+            <span className="mini__cell mini__cell--name">
+              <span>Giocatore</span>
+            </span>
+            <span className="mini__cell mini__cell--score">
+              <span>mg/l</span>
+            </span>
+          </li>
+          {entries.slice(0, 10).map((e, i) => {
+            const medal = MEDALS[i]
+            const classes = ['mini__row', medal && `mini__row--${medal}`, e.user_id === highlightUserId && 'is-latest']
+            return (
+              <li key={e.user_id} className={classes.filter(Boolean).join(' ')}>
+                <span className="mini__cell mini__cell--rank">
+                  <span>{pad(e.rank)}</span>
+                </span>
+                <span className="mini__cell mini__cell--name">
+                  <span className="mini__name">
+                    <strong>
+                      {e.first_name} {e.last_name}
+                    </strong>
+                    <small title={`${e.measurements_count} misure`}>
+                      {e.last_percent}% · ×{e.measurements_count}
+                    </small>
+                  </span>
+                </span>
+                <span className="mini__cell mini__cell--score" title={`${e.last_value_mv} mV`}>
+                  <span>{mgL(e.last_mg_l)}</span>
+                </span>
+              </li>
+            )
+          })}
+        </ol>
       )}
       {entries && entries.length > 10 && <p className="more">+{entries.length - 10} altri</p>}
     </section>
