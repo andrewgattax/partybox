@@ -5,7 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import ch.usi.partyboxbe.dto.UserDto;
 import ch.usi.partyboxbe.dto.api.LeaderboardDto;
 import ch.usi.partyboxbe.dto.api.LeaderboardEntryDto;
+import ch.usi.partyboxbe.dto.api.DevicePresenceDto;
+import ch.usi.partyboxbe.dto.api.DevicesDto;
 import ch.usi.partyboxbe.dto.ws.WsMessage.WsCardUnknown;
+import ch.usi.partyboxbe.dto.ws.WsMessage.WsDevices;
+import ch.usi.partyboxbe.dto.ws.WsMessage.WsUserRegistered;
 import ch.usi.partyboxbe.dto.ws.WsMessage.WsLeaderboard;
 import ch.usi.partyboxbe.dto.ws.WsMessage.WsMeasureFailed;
 import ch.usi.partyboxbe.dto.ws.WsMessage.WsMeasureResult;
@@ -28,12 +32,12 @@ class WsMessageTests {
 
     @Test
     void leaderboard() {
-        var dto = new LeaderboardDto(List.of(new LeaderboardEntryDto(1, 42, "Mario", "Rossi", 1234, 3, NOW)), NOW);
+        var dto = new LeaderboardDto(List.of(new LeaderboardEntryDto(1, 42, "Mario", "Rossi", 1234, 0.69, 32, 3, NOW)), NOW);
 
         assertThat(writer.writeValueAsString(WsLeaderboard.from(dto))).isEqualTo(
                 "{\"type\":\"leaderboard\",\"generated_at\":\"2026-12-03T20:00:00Z\",\"entries\":[{\"rank\":1,"
-                + "\"user_id\":42,\"first_name\":\"Mario\",\"last_name\":\"Rossi\",\"best_value_mv\":1234,"
-                + "\"measurements_count\":3,\"last_measured_at\":\"2026-12-03T20:00:00Z\"}]}");
+                + "\"user_id\":42,\"first_name\":\"Mario\",\"last_name\":\"Rossi\",\"last_value_mv\":1234,"
+                + "\"last_mg_l\":0.69,\"last_percent\":32,\"measurements_count\":3,\"last_measured_at\":\"2026-12-03T20:00:00Z\"}]}");
     }
 
     @Test
@@ -50,10 +54,29 @@ class WsMessageTests {
     void measurementMessages() {
         assertThat(writer.writeValueAsString(WsMeasureStarted.from(new UserDto(42, "Mario", "Rossi", NOW))))
                 .isEqualTo("{\"type\":\"measure_started\",\"user_id\":42,\"first_name\":\"Mario\",\"last_name\":\"Rossi\"}");
-        assertThat(writer.writeValueAsString(new WsMeasureResult(42, 1234)))
-                .isEqualTo("{\"type\":\"measure_result\",\"user_id\":42,\"value_mv\":1234}");
+        assertThat(writer.writeValueAsString(WsMeasureResult.from(new UserDto(42, "Mario", "Rossi", NOW), 1234, NOW)))
+                .isEqualTo("{\"type\":\"measure_result\",\"user_id\":42,\"first_name\":\"Mario\","
+                        + "\"last_name\":\"Rossi\",\"value_mv\":1234,\"mg_l\":0.69,\"percent\":32,"
+                        + "\"measured_at\":\"2026-12-03T20:00:00Z\"}");
         assertThat(writer.writeValueAsString(new WsMeasureFailed(42, MeasurementFailedEvent.Reason.TIMEOUT)))
                 .isEqualTo("{\"type\":\"measure_failed\",\"user_id\":42,\"reason\":\"timeout\"}");
+    }
+
+    @Test
+    void userRegisteredAndDevices() {
+        assertThat(writer.writeValueAsString(WsUserRegistered.from(new UserDto(43, "Luigi", "Verdi", NOW))))
+                .isEqualTo("{\"type\":\"user_registered\",\"user_id\":43,\"first_name\":\"Luigi\","
+                        + "\"last_name\":\"Verdi\",\"registered_at\":\"2026-12-03T20:00:00Z\"}");
+        var devices = new DevicesDto(new DevicePresenceDto(true, NOW), DevicePresenceDto.unknown());
+        assertThat(writer.writeValueAsString(WsDevices.from(devices)))
+                .isEqualTo("{\"type\":\"devices\",\"nfc\":{\"online\":true,\"since\":\"2026-12-03T20:00:00Z\"},"
+                        + "\"sensor\":{\"online\":false,\"since\":null}}");
+    }
+
+    @Test
+    void dataChanged() {
+        assertThat(writer.writeValueAsString(new WsMessage.WsDataChanged(ch.usi.partyboxbe.event.DataChangedEvent.Scope.MEASUREMENTS)))
+                .isEqualTo("{\"type\":\"data_changed\",\"scope\":\"measurements\"}");
     }
 
     @Test

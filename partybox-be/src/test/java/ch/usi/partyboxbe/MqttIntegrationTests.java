@@ -53,6 +53,7 @@ class MqttIntegrationTests {
     @Autowired DevicePublisher publisher;
     @Autowired MqttGateway gateway;
     @Autowired SystemStateService stateService;
+    @Autowired ch.usi.partyboxbe.service.DevicePresenceService presenceService;
     @Autowired @Qualifier("mqttErrorChannel") SubscribableChannel mqttErrorChannel;
     @MockitoSpyBean NfcScanHandler scanHandler;
 
@@ -172,5 +173,25 @@ class MqttIntegrationTests {
         }
         assertThat(nfc.poll(5, TimeUnit.SECONDS)).isEqualTo("{\"state\":\"IDLE\"}");
         assertThat(sensor.poll(5, TimeUnit.SECONDS)).isEqualTo("{\"state\":\"IDLE\"}");
+    }
+
+    @Test
+    void retainedPresenceUpdatesDevices() throws Exception {
+        String topic = props.topics().sensorOnline();
+        try {
+            device.publish(topic, "{\"online\": true}".getBytes(StandardCharsets.UTF_8), 1, true);
+            for (int i = 0; i < 30 && !presenceService.get(ch.usi.partyboxbe.model.Device.SENSOR).online(); i++) {
+                Thread.sleep(100);
+            }
+            assertThat(presenceService.get(ch.usi.partyboxbe.model.Device.SENSOR).online()).isTrue();
+
+            device.publish(topic, "{\"online\": false}".getBytes(StandardCharsets.UTF_8), 1, true);
+            for (int i = 0; i < 30 && presenceService.get(ch.usi.partyboxbe.model.Device.SENSOR).online(); i++) {
+                Thread.sleep(100);
+            }
+            assertThat(presenceService.get(ch.usi.partyboxbe.model.Device.SENSOR).online()).isFalse();
+        } finally {
+            device.publish(topic, new byte[0], 1, true); // cancella il retained di test
+        }
     }
 }

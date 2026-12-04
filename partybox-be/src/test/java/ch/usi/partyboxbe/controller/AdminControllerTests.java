@@ -1,0 +1,100 @@
+package ch.usi.partyboxbe.controller;
+
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import ch.usi.partyboxbe.dto.api.RegistrationDto;
+import ch.usi.partyboxbe.dto.api.UserSummaryDto;
+import ch.usi.partyboxbe.exception.SystemBusyException;
+import ch.usi.partyboxbe.exception.UserNotFoundException;
+import ch.usi.partyboxbe.service.AdminService;
+import java.time.Instant;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+@WebMvcTest({UsersController.class, MeasurementsController.class})
+class AdminControllerTests {
+
+    static final Instant NOW = Instant.parse("2026-12-04T20:00:00Z");
+
+    @Autowired MockMvc mvc;
+    @MockitoBean AdminService adminService;
+
+    @Test
+    void listOmitsBestWhenUserHasNoMeasurements() throws Exception {
+        when(adminService.listUsers()).thenReturn(List.of(
+                new UserSummaryDto(1, "Mario", "Rossi", NOW, 2, 0.69, 32),
+                new UserSummaryDto(2, "Luigi", "Verdi", NOW, 0, null, null)));
+
+        mvc.perform(get("/api/users"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].user_id").value(1))
+                .andExpect(jsonPath("$[0].best_mg_l").value(0.69))
+                .andExpect(jsonPath("$[0].measurements_count").value(2))
+                .andExpect(jsonPath("$[1].best_mg_l").doesNotExist())
+                .andExpect(jsonPath("$[1].best_percent").doesNotExist());
+    }
+
+    @Test
+    void patchUpdatesName() throws Exception {
+        when(adminService.updateUser(1, "Marco", "Bianchi")).thenReturn(new RegistrationDto(1, "Marco", "Bianchi", NOW));
+
+        mvc.perform(patch("/api/users/1").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"first_name\": \"Marco\", \"last_name\": \"Bianchi\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.first_name").value("Marco"));
+    }
+
+    @Test
+    void patchValidatesNames() throws Exception {
+        mvc.perform(patch("/api/users/1").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"first_name\": \"\", \"last_name\": \"Bianchi\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("validation_failed"));
+        verifyNoInteractions(adminService);
+    }
+
+    @Test
+    void patchOfMissingUserIs404() throws Exception {
+        when(adminService.updateUser(9, "A", "B")).thenThrow(new UserNotFoundException(9));
+
+        mvc.perform(patch("/api/users/9").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"first_name\": \"A\", \"last_name\": \"B\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON));
+    }
+
+    @Test
+    void deletesAreNoContent() throws Exception {
+        mvc.perform(delete("/api/users/1")).andExpect(status().isNoContent());
+        mvc.perform(delete("/api/users")).andExpect(status().isNoContent());
+        mvc.perform(delete("/api/measurements")).andExpect(status().isNoContent());
+
+        verify(adminService).deleteUser(1);
+        verify(adminService).deleteAllUsers();
+        verify(adminService).deleteAllMeasurements();
+    }
+
+    @Test
+    void deleteWhileBusyIsConflict() throws Exception {
+        doThrow(new SystemBusyException("Impossibile azzerare le misure: è in corso una misura"))
+                .when(adminService).deleteAllMeasurements();
+
+        mvc.perform(delete("/api/measurements"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("system_busy"));
+    }
+}

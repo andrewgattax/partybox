@@ -1,0 +1,242 @@
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { deleteAllMeasurements, deleteAllUsers, deleteUser, errorMessage, listUsers, updateUser } from '../../api/admin'
+import type { UserSummary } from '../../api/types'
+import { mgL } from '../../format'
+import type { LiveFeed } from '../../hooks/useLiveFeed'
+import { ConfirmButton } from './ConfirmButton'
+import { clock } from './format'
+
+type Notice = { tone: 'ok' | 'error'; text: string } | null
+
+const MAX_LEN = 100
+
+/** Tab Utenti: elenco, modifica ed eliminazione, reset di misure e registrazioni. */
+export function UsersTab({ feed }: { feed: LiveFeed }) {
+  const [users, setUsers] = useState<UserSummary[] | null>(null)
+  const [query, setQuery] = useState('')
+  const [editing, setEditing] = useState<number | null>(null)
+  const [notice, setNotice] = useState<Notice>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+
+  const reload = useCallback(async () => {
+    try {
+      setUsers(await listUsers())
+      setLoadError(null)
+    } catch (err) {
+      setLoadError(errorMessage(err))
+    }
+  }, [])
+
+  // primo caricamento e dopo ogni riconnessione
+  const online = feed.connection === 'open'
+  useEffect(() => {
+    if (!online) return
+    const ac = new AbortController()
+    listUsers(ac.signal)
+      .then((list) => {
+        setUsers(list)
+        setLoadError(null)
+      })
+      .catch((err: unknown) => {
+        if (!ac.signal.aborted) setLoadError(errorMessage(err))
+      })
+    return () => ac.abort()
+  }, [online])
+
+  // aggiornamenti live: nuove registrazioni, misure (contatori), modifiche da un'altra dashboard
+  const { subscribe } = feed
+  useEffect(
+    () =>
+      subscribe((msg) => {
+        if (msg.type === 'user_registered' || msg.type === 'measure_result' || msg.type === 'data_changed') {
+          void reload()
+        }
+      }),
+    [subscribe, reload],
+  )
+
+  const busy = feed.status != null && feed.status.state !== 'IDLE'
+  const busyReason = busy
+    ? feed.status?.state === 'SIGNUP'
+      ? 'Non disponibile durante una registrazione'
+      : 'Non disponibile durante una misura'
+    : undefined
+
+  const run = async (action: () => Promise<void>, ok: string) => {
+    try {
+      await action()
+      setNotice({ tone: 'ok', text: ok })
+      void reload()
+    } catch (err) {
+      setNotice({ tone: 'error', text: errorMessage(err) })
+    }
+  }
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!users || !q) return users
+    return users.filter((u) => `${u.first_name} ${u.last_name}`.toLowerCase().includes(q) || String(u.user_id) === q)
+  }, [users, query])
+
+  return (
+    <div className="users">
+      <section className="card users__list" aria-labelledby="users-title">
+        <h2 id="users-title">
+          Utenti <span className="count">{users?.length ?? 0}</span>
+          <input
+            className="users__search"
+            type="search"
+            placeholder="Cerca per nome o #id"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label="Cerca utente"
+          />
+        </h2>
+
+        {notice && (
+          <p className={`banner banner--${notice.tone === 'ok' ? 'info' : 'error'}`} role="status">
+            {notice.text}
+            <button type="button" className="banner__close" onClick={() => setNotice(null)} aria-label="Chiudi">
+              ×
+            </button>
+          </p>
+        )}
+        {loadError && <p className="banner banner--error">Elenco non disponibile: {loadError}</p>}
+
+        {!visible ? (
+          <p className="empty">Caricamento…</p>
+        ) : visible.length === 0 ? (
+          <p className="empty">{query ? 'Nessun utente trovato.' : 'Nessun utente registrato.'}</p>
+        ) : (
+          <table className="utable">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Nome</th>
+                <th>Registrato</th>
+                <th className="num">Misure</th>
+                <th className="num">Migliore</th>
+                <th aria-label="Azioni" />
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((u) =>
+                editing === u.user_id ? (
+                  <EditRow
+                    key={u.user_id}
+                    user={u}
+                    onCancel={() => setEditing(null)}
+                    onSave={async (first, last) => {
+                      await run(() => updateUser(u.user_id, first, last).then(() => undefined), `Utente #${u.user_id} aggiornato`)
+                      setEditing(null)
+                    }}
+                  />
+                ) : (
+                  <tr key={u.user_id}>
+                    <td className="utable__id">{u.user_id}</td>
+                    <td className="utable__name">
+                      {u.first_name} {u.last_name}
+                    </td>
+                    <td className="utable__muted">{clock(u.registered_at)}</td>
+                    <td className="num">{u.measurements_count}</td>
+                    <td className="num utable__best">
+                      {u.best_mg_l != null ? `${mgL(u.best_mg_l)} mg/l · ${u.best_percent}%` : '—'}
+                    </td>
+                    <td className="utable__actions">
+                      <button type="button" className="btn btn--ghost btn--sm" onClick={() => setEditing(u.user_id)}>
+                        Modifica
+                      </button>
+                      <ConfirmButton
+                        className="btn--sm"
+                        confirmLabel="Confermi?"
+                        disabled={busy}
+                        title={busyReason}
+                        onConfirm={() => run(() => deleteUser(u.user_id), `${u.first_name} ${u.last_name} eliminato`)}
+                      >
+                        Elimina
+                      </ConfirmButton>
+                    </td>
+                  </tr>
+                ),
+              )}
+            </tbody>
+          </table>
+        )}
+      </section>
+
+      <section className="card danger" aria-labelledby="danger-title">
+        <h2 id="danger-title">Zona pericolosa</h2>
+        <p className="danger__hint">
+          Azioni irreversibili. Clicca una volta, poi di nuovo entro 4 secondi per confermare.
+          {busy && <strong> {busyReason}.</strong>}
+        </p>
+        <div className="danger__item">
+          <div>
+            <h3>Azzera tutte le misure</h3>
+            <p>La classifica torna vuota. Gli utenti e le loro card restano registrati.</p>
+          </div>
+          <ConfirmButton
+            confirmLabel="Sì, azzera le misure"
+            disabled={busy}
+            title={busyReason}
+            onConfirm={() => run(deleteAllMeasurements, 'Tutte le misure sono state eliminate')}
+          >
+            Azzera misure
+          </ConfirmButton>
+        </div>
+        <div className="danger__item">
+          <div>
+            <h3>Elimina tutte le registrazioni</h3>
+            <p>Elimina tutti gli utenti e tutte le misure: le card dovranno essere registrate di nuovo.</p>
+          </div>
+          <ConfirmButton
+            confirmLabel="Sì, elimina tutto"
+            disabled={busy}
+            title={busyReason}
+            onConfirm={() => run(deleteAllUsers, 'Tutte le registrazioni sono state eliminate')}
+          >
+            Elimina registrazioni
+          </ConfirmButton>
+        </div>
+      </section>
+    </div>
+  )
+}
+
+function EditRow(props: { user: UserSummary; onCancel: () => void; onSave: (first: string, last: string) => Promise<void> }) {
+  const [first, setFirst] = useState(props.user.first_name)
+  const [last, setLast] = useState(props.user.last_name)
+  const [saving, setSaving] = useState(false)
+  const invalid = !first.trim() || !last.trim() || first.trim().length > MAX_LEN || last.trim().length > MAX_LEN
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (invalid) return
+    setSaving(true)
+    try {
+      await props.onSave(first.trim(), last.trim())
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <tr className="utable__editing">
+      <td className="utable__id">{props.user.user_id}</td>
+      <td colSpan={4}>
+        <form id={`edit-${props.user.user_id}`} className="utable__form" onSubmit={(e) => void submit(e)}>
+          <input value={first} onChange={(e) => setFirst(e.target.value)} aria-label="Nome" autoFocus />
+          <input value={last} onChange={(e) => setLast(e.target.value)} aria-label="Cognome" />
+        </form>
+      </td>
+      <td className="utable__actions">
+        <button type="submit" form={`edit-${props.user.user_id}`} className="btn btn--primary btn--sm" disabled={invalid || saving}>
+          Salva
+        </button>
+        <button type="button" className="btn btn--ghost btn--sm" onClick={props.onCancel}>
+          Annulla
+        </button>
+      </td>
+    </tr>
+  )
+}

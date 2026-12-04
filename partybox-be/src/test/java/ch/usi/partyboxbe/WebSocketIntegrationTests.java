@@ -63,12 +63,13 @@ class WebSocketIntegrationTests {
     }
 
     @Test
-    void newClientGetsLeaderboardAndStatusSnapshot() throws Exception {
+    void newClientGetsLeaderboardStatusAndDevicesSnapshot() throws Exception {
         Client client = connect();
 
-        List<String> types = List.of(client.next().get("type").toString(), client.next().get("type").toString());
+        List<String> types = List.of(client.next().get("type").toString(), client.next().get("type").toString(),
+                client.next().get("type").toString());
 
-        assertThat(types).containsExactlyInAnyOrder("leaderboard", "status");
+        assertThat(types).containsExactlyInAnyOrder("leaderboard", "status", "devices");
     }
 
     @Test
@@ -88,12 +89,14 @@ class WebSocketIntegrationTests {
             Map<?, ?> result = client.nextOfType("measure_result");
             assertThat(((Number) result.get("user_id")).longValue()).isEqualTo(mario.id());
             assertThat(result.get("value_mv")).isEqualTo(1234);
+            assertThat(result.get("first_name")).isEqualTo("Mario");
+            assertThat(result.get("measured_at")).isNotNull();
 
             Map<?, ?> leaderboard = client.nextOfType("leaderboard");
             assertThat((List<?>) leaderboard.get("entries")).anySatisfy(entry -> {
                 Map<?, ?> e = (Map<?, ?>) entry;
                 assertThat(((Number) e.get("user_id")).longValue()).isEqualTo(mario.id());
-                assertThat(e.get("best_value_mv")).isEqualTo(1234);
+                assertThat(e.get("last_value_mv")).isEqualTo(1234);
             });
         }
     }
@@ -175,8 +178,9 @@ class WebSocketIntegrationTests {
         }
 
         void skipSnapshot() throws InterruptedException {
-            next();
-            next();
+            next(); // leaderboard
+            next(); // status
+            next(); // devices
         }
     }
 }

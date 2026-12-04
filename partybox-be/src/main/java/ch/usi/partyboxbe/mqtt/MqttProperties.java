@@ -13,11 +13,13 @@ public record MqttProperties(String brokerUrl, String clientId, int qos, Topics 
             String nfcFeedback,
             String measureRequest,
             String measureResult,
-            String sensorStatus) {
+            String sensorStatus,
+            String nfcOnline,
+            String sensorOnline) {
 
         /** Topic a cui il backend si iscrive (Arduino → BE). */
         public String[] inbound() {
-            return new String[] {nfcScan, nfcSignup, measureResult};
+            return new String[] {nfcScan, nfcSignup, measureResult, nfcOnline, sensorOnline};
         }
     }
 }

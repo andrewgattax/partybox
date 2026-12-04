@@ -22,6 +22,8 @@ alla volta. Ogni capitolo è autonomo, compila, ha i suoi test e lascia il backe
 | 7 | Signup con SSE | ✅ fatto |
 | 8 | WebSocket verso il FE | ✅ fatto |
 | 9 | Rifiniture (CORS, health, logging) | ✅ fatto |
+| 10 | Dashboard: presenza Arduino, storico, eventi per i log | ✅ fatto |
+| 11 | Gestione utenti e reset dalla dashboard | ✅ fatto |
 
 ---
 
@@ -407,10 +409,11 @@ rileggere l'utente dal DB. Il tempo viene da un bean `Clock` (`config/TimeConfig
 Obiettivo: classifica calcolata dal DB ed esposta via REST.
 
 - **Query** `MeasurementRepository.findLeaderboard()`: constructor expression JPQL verso il record
-  `repository/LeaderboardRow`, per utente con `max(valueMv)`, `count(m)` e `max(measuredAt)`,
-  ordinata per best value decrescente e poi cognome, nome, id (ordine stabile a pari merito).
+  `repository/LeaderboardRow`, per utente l'**ultima misura** (`measuredAt` più recente, a pari istante
+  l'id più alto, via `not exists`) con il suo valore, il suo istante e `count` delle misure (subquery),
+  ordinata per valore decrescente e poi cognome, nome, id (ordine stabile a pari merito).
 - **`LeaderboardService.getLeaderboard()`** → `LeaderboardDto(entries, generated_at)`, con
-  `LeaderboardEntryDto(rank, user_id, first_name, last_name, best_value_mv, measurements_count,
+  `LeaderboardEntryDto(rank, user_id, first_name, last_name, last_value_mv, measurements_count,
   last_measured_at)`. Ranking "standard competition": a pari valore stesso rank (1, 1, 3).
   Sono inclusi solo gli utenti con almeno una misura.
 - **Controller**:
@@ -593,6 +596,51 @@ senza librerie, e non servono destinazioni multiple.
 **Test**: CORS (`CorsTests`), indicatore MQTT (`MqttHealthIndicatorTests`), `/actuator/health` con db e
 mqtt UP sul contesto completo (`PartyboxBeApplicationTests`).
 
+## Capitolo 10 — Dashboard: presenza, storico, eventi per i log ✅
+
+Per la dashboard dell'operatore (PROJECT_SPECS §4.3, §5b, §5d).
+
+- **Presenza Arduino**: topic retained `alcolbox/nfc/online` e `alcolbox/sensor/online` (Last Will
+  `{"online": false}`), DTO `DeviceOnlineMessage`, handler `NfcOnlineHandler` / `SensorOnlineHandler` →
+  `DevicePresenceService` (stato per `Device`, con l'istante dell'ultimo cambio; evento
+  `DevicePresenceChangedEvent` solo se lo stato cambia). `GET /api/devices`.
+- **Storico**: `GET /api/activity?limit=` (1–100, default 20) → `ActivityService`: ultime registrazioni
+  (`UserRepository.findByOrderByCreatedAtDescIdDesc`) e ultime misure con il loro utente in una query
+  (`@EntityGraph`, `MeasurementRepository.findByOrderByMeasuredAtDescIdDesc`).
+- **WebSocket**: `devices` (snapshot alla connessione e a ogni cambio, letto sotto lock come lo status),
+  `user_registered` (dopo il commit della registrazione), `measure_result` con `first_name`, `last_name` e
+  `measured_at` (campi aggiunti, compatibili). `MeasurementCompletedEvent` porta `measuredAt`: la misura si
+  salva con `saveAndFlush` così il timestamp è valorizzato.
+
+- **Conversione** (PROJECT_SPECS §6b): `model/AlcoholScale` (funzione pura, nessuna dipendenza) converte i mV
+  in mg/l e scala 0–100. Su DB restano i mV; la conversione si applica nei DTO di uscita
+  (`LeaderboardEntryDto.lastMgL/lastPercent`, `UserSummaryDto.bestMgL/bestPercent`, `MeasurementLogDto`, `WsMeasureResult`). Ordine della
+  classifica invariato perché la conversione è monotona.
+
+**Test**: `AlcoholScaleTests` (tabella, interpolazione, monotonia), `DevicePresenceServiceTests`, query dello storico in `RepositoryTests`, endpoint in
+`ReadApiControllerTests`, JSON dei nuovi messaggi in `WsMessageTests`, listener, presenza MQTT end-to-end in
+`MqttIntegrationTests`, snapshot a tre messaggi in `WebSocketIntegrationTests`.
+
+## Capitolo 11 — Gestione utenti e reset ✅
+
+Per il tab Utenti della dashboard (PROJECT_SPECS §5b, §5d).
+
+- **`service/AdminService`**, separato dai flussi di misura e signup: `listUsers()` (query
+  `UserRepository.findSummaries()`, left join con le misure, conteggio e valore migliore), `updateUser`,
+  `deleteUser` (prima `MeasurementRepository.deleteByUserId`, poi l'utente), `deleteAllUsers`,
+  `deleteAllMeasurements` (`deleteAllInBatch`).
+- Le eliminazioni chiamano `requireIdle`: `SystemBusyException` (409) durante una misura o un signup,
+  per non togliere utente o misura a un flusso in corso. La modifica del nome è sempre permessa.
+- Ogni modifica pubblica `DataChangedEvent(USERS | MEASUREMENTS)`; il listener WebSocket, dopo il commit,
+  manda la `leaderboard` aggiornata e `data_changed`.
+- Controller: `UsersController` (`GET`, `PATCH /{id}`, `DELETE /{id}`, `DELETE`), `MeasurementsController`
+  (`DELETE`). CORS esteso a `PATCH` e `DELETE`. Nessuna autenticazione (decisione aperta).
+- Sul TV l'annuncio del nuovo primo parte solo se il nuovo primo ha appena fatto una misura: un primo che
+  cambia per un'eliminazione o una modifica non viene celebrato.
+
+**Test**: `AdminServiceTests` (rifiuto se occupato, ordine delle eliminazioni, eventi), `AdminControllerTests`,
+query in `RepositoryTests`, JSON di `data_changed` in `WsMessageTests`.
+
 ---
 
 # Parte C — Riepilogo degli eventi di dominio
@@ -609,5 +657,8 @@ mqtt UP sul contesto completo (`PartyboxBeApplicationTests`).
 | `SignupFailedEvent(requestId, reason)` (`already_registered` / `internal_error`) | `SignupService` | SSE, MQTT feedback |
 | `SignupExpiredEvent(requestId)` | `SignupService` | SSE, MQTT feedback |
 | `SignupCancelledEvent(requestId)` | `SignupService` | SSE (`cancelled`) |
+| `SignupCompletedEvent` (anche) | `SignupService` | WS `user_registered` (after commit) |
+| `DevicePresenceChangedEvent(device, presence)` | `DevicePresenceService` | WS `devices` |
+| `DataChangedEvent(scope)` | `AdminService` | WS `leaderboard` + `data_changed` (after commit) |
 
 Gli eventi sono `record` in `event/` e contengono DTO (`UserDto`), mai entity.

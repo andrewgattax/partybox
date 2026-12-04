@@ -68,7 +68,7 @@ export function cancelSignup(requestId: string, { beacon = false } = {}): void {
   fetch(url, { method: 'POST', keepalive: true }).catch((err) => console.warn('[signup] cancel non inviato', err))
 }
 
-async function readProblem(res: Response): Promise<Problem> {
+export async function readProblem(res: Response): Promise<Problem> {
   try {
     const body = (await res.json()) as Partial<Problem>
     return { ...body, status: body.status ?? res.status, code: body.code ?? `http_${res.status}` }

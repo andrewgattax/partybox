@@ -68,3 +68,5 @@ partybox:
       measure-request: alcolbox/measure/request
       measure-result: alcolbox/measure/result
       sensor-status: alcolbox/sensor/status
+      nfc-online: alcolbox/nfc/online
+      sensor-online: alcolbox/sensor/online

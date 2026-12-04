@@ -7,4 +7,6 @@ export const TOPICS = {
   measureRequest: 'alcolbox/measure/request', // BE → A2
   measureResult: 'alcolbox/measure/result',   // A2 → BE
   sensorStatus: 'alcolbox/sensor/status',     // BE → A2 (retained)
+  nfcOnline: 'alcolbox/nfc/online',           // A1 → BE (retained + Last Will)
+  sensorOnline: 'alcolbox/sensor/online',     // A2 → BE (retained + Last Will)
 };

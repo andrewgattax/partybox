@@ -6,7 +6,15 @@ import static org.mockito.Mockito.when;
 
 import ch.usi.partyboxbe.dto.UserDto;
 import ch.usi.partyboxbe.dto.api.LeaderboardDto;
+import ch.usi.partyboxbe.dto.api.DevicePresenceDto;
+import ch.usi.partyboxbe.dto.api.DevicesDto;
 import ch.usi.partyboxbe.dto.ws.WsMessage.WsCardUnknown;
+import ch.usi.partyboxbe.dto.ws.WsMessage.WsDevices;
+import ch.usi.partyboxbe.dto.ws.WsMessage.WsUserRegistered;
+import ch.usi.partyboxbe.event.DevicePresenceChangedEvent;
+import ch.usi.partyboxbe.event.SignupCompletedEvent;
+import ch.usi.partyboxbe.model.Device;
+import ch.usi.partyboxbe.service.DevicePresenceService;
 import ch.usi.partyboxbe.dto.ws.WsMessage.WsLeaderboard;
 import ch.usi.partyboxbe.dto.ws.WsMessage.WsMeasureFailed;
 import ch.usi.partyboxbe.dto.ws.WsMessage.WsMeasureResult;
@@ -39,6 +47,7 @@ class WebSocketEventListenerTests {
     @Mock WebSocketSessionRegistry registry;
     @Mock SystemStateService stateService;
     @Mock LeaderboardService leaderboardService;
+    @Mock DevicePresenceService presenceService;
     @InjectMocks WebSocketEventListener listener;
 
     @Test
@@ -64,10 +73,10 @@ class WebSocketEventListenerTests {
         LeaderboardDto leaderboard = new LeaderboardDto(List.of(), NOW);
         when(leaderboardService.getLeaderboard()).thenReturn(leaderboard);
 
-        listener.onMeasurementCompleted(new MeasurementCompletedEvent(REQUEST_ID, MARIO, 1234));
+        listener.onMeasurementCompleted(new MeasurementCompletedEvent(REQUEST_ID, MARIO, 1234, NOW));
 
         var order = inOrder(registry);
-        order.verify(registry).broadcast(new WsMeasureResult(42, 1234));
+        order.verify(registry).broadcast(new WsMeasureResult(42, "Mario", "Rossi", 1234, 0.69, 32, NOW));
         order.verify(registry).broadcast(WsLeaderboard.from(leaderboard));
     }
 
@@ -76,6 +85,23 @@ class WebSocketEventListenerTests {
         listener.onMeasurementFailed(new MeasurementFailedEvent(REQUEST_ID, MARIO, MeasurementFailedEvent.Reason.TIMEOUT));
 
         verify(registry).broadcast(new WsMeasureFailed(42, MeasurementFailedEvent.Reason.TIMEOUT));
+    }
+
+    @Test
+    void userRegisteredIsBroadcast() {
+        listener.onUserRegistered(new SignupCompletedEvent(REQUEST_ID, MARIO));
+
+        verify(registry).broadcast(new WsUserRegistered(42, "Mario", "Rossi", NOW));
+    }
+
+    @Test
+    void presenceChangeBroadcastsCurrentSnapshot() {
+        var devices = new DevicesDto(new DevicePresenceDto(true, NOW), DevicePresenceDto.unknown());
+        when(presenceService.snapshot()).thenReturn(devices);
+
+        listener.onPresenceChanged(new DevicePresenceChangedEvent(Device.NFC, new DevicePresenceDto(true, NOW)));
+
+        verify(registry).broadcast(WsDevices.from(devices));
     }
 
     @Test

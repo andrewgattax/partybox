@@ -1,9 +1,13 @@
 package ch.usi.partyboxbe.dto.ws;
 
 import ch.usi.partyboxbe.dto.UserDto;
+import ch.usi.partyboxbe.dto.api.DevicePresenceDto;
+import ch.usi.partyboxbe.dto.api.DevicesDto;
 import ch.usi.partyboxbe.dto.api.LeaderboardDto;
 import ch.usi.partyboxbe.dto.api.LeaderboardEntryDto;
+import ch.usi.partyboxbe.event.DataChangedEvent;
 import ch.usi.partyboxbe.event.MeasurementFailedEvent;
+import ch.usi.partyboxbe.model.AlcoholScale;
 import ch.usi.partyboxbe.model.Phase;
 import ch.usi.partyboxbe.model.SystemState;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -26,6 +30,9 @@ import java.util.List;
     @JsonSubTypes.Type(WsMessage.WsMeasureResult.class),
     @JsonSubTypes.Type(WsMessage.WsMeasureFailed.class),
     @JsonSubTypes.Type(WsMessage.WsCardUnknown.class),
+    @JsonSubTypes.Type(WsMessage.WsUserRegistered.class),
+    @JsonSubTypes.Type(WsMessage.WsDevices.class),
+    @JsonSubTypes.Type(WsMessage.WsDataChanged.class),
 })
 public sealed interface WsMessage {
 
@@ -53,11 +60,40 @@ public sealed interface WsMessage {
     }
 
     @JsonTypeName("measure_result")
-    record WsMeasureResult(long userId, int valueMv) implements WsMessage {}
+    record WsMeasureResult(
+            long userId, String firstName, String lastName, int valueMv, double mgL, int percent, Instant measuredAt)
+            implements WsMessage {
+        public static WsMeasureResult from(UserDto user, int valueMv, Instant measuredAt) {
+            AlcoholScale.Reading r = AlcoholScale.fromMillivolts(valueMv);
+            return new WsMeasureResult(
+                    user.id(), user.firstName(), user.lastName(), valueMv, r.mgL(), r.percent(), measuredAt);
+        }
+    }
 
     @JsonTypeName("measure_failed")
     record WsMeasureFailed(long userId, MeasurementFailedEvent.Reason reason) implements WsMessage {}
 
     @JsonTypeName("card_unknown")
     record WsCardUnknown(String uid) implements WsMessage {}
+
+    /** Nuovo utente registrato (per i log della dashboard; l'esito del signup resta su SSE). */
+    @JsonTypeName("user_registered")
+    record WsUserRegistered(long userId, String firstName, String lastName, Instant registeredAt)
+            implements WsMessage {
+        public static WsUserRegistered from(UserDto user) {
+            return new WsUserRegistered(user.id(), user.firstName(), user.lastName(), user.createdAt());
+        }
+    }
+
+    /** Dati modificati dalla dashboard: i client ricaricano liste e log. */
+    @JsonTypeName("data_changed")
+    record WsDataChanged(DataChangedEvent.Scope scope) implements WsMessage {}
+
+    /** Presenza dei due Arduino. */
+    @JsonTypeName("devices")
+    record WsDevices(DevicePresenceDto nfc, DevicePresenceDto sensor) implements WsMessage {
+        public static WsDevices from(DevicesDto devices) {
+            return new WsDevices(devices.nfc(), devices.sensor());
+        }
+    }
 }

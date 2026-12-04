@@ -7,7 +7,7 @@ si soffia nel sensore e il valore compare subito nella leaderboard web.
 |----------|------|
 | `partybox-ard/` | Firmware Arduino (Portenta H7): `nfcscanner` (lettore NFC) e `ethsensor` (sensore etanolo) |
 | `partybox-be/` | Backend Spring Boot: login con la card, misure, classifica |
-| `partybox-fe/` | Frontend React: classifica live e registrazione card |
+| `partybox-fe/` | Frontend React: `/leaderboard` per il TV, `/dashboard` per l'operatore |
 | `partybox-sim/` | Simulatori CLI degli Arduino, per provare tutto senza hardware |
 
 Gli Arduino parlano col backend via MQTT, il frontend via WebSocket e SSE. Specifiche complete in
@@ -21,7 +21,8 @@ Serve Docker.
 docker compose up -d --build --wait
 ```
 
-- Frontend: http://localhost:5173
+- Classifica (TV): http://localhost:5173/leaderboard — tasto `T` per provare l'annuncio del nuovo primo
+- Dashboard (operatore): http://localhost:5173/dashboard
 - Backend: http://localhost:8080 (`/actuator/health`)
 - Broker MQTT: `localhost:1883` · MySQL: `localhost:3306`
 
@@ -37,7 +38,7 @@ npm --prefix partybox-sim run reader   # lettore NFC
 npm --prefix partybox-sim run sensor   # etilometro
 ```
 
-1. **Registrazione**: compila il form nel frontend, poi nel reader `scan 04C0FFEE`.
+1. **Registrazione**: compila il form nella dashboard, poi nel reader `scan 04C0FFEE`.
 2. **Misura**: nel reader `scan 04C0FFEE` di nuovo; il sensore risponde in ~3 s e la classifica si aggiorna.
 
 ## Firmware

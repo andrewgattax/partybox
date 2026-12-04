@@ -11,6 +11,9 @@ npm run reader            # A1, lettore NFC
 npm run sensor            # A2, etilometro
 ```
 
+Entrambi dichiarano la propria presenza (PROJECT_SPECS §4.3): `{"online": true}` retained alla
+connessione, Last Will `{"online": false}` se il processo muore, `false` esplicito con `quit`.
+
 Opzioni: `--url mqtt://host:1883` (o `MQTT_URL`), reader `--card <uid>` (card di default),
 sensor `--warmup <s>` (default 5) e `--duration <s>` (default 3). `NO_COLOR=1` per log senza colori.
 Serve il broker di `../compose.yaml` e, per avere risposte, il backend avviato.

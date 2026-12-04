@@ -123,6 +123,7 @@ const device = connectDevice({
   url: opts.url,
   clientId: `sim-a1-nfc-${Math.random().toString(16).slice(2, 8)}`,
   subscribe: [TOPICS.nfcStatus, TOPICS.nfcFeedback],
+  presenceTopic: TOPICS.nfcOnline,
   log,
   onConnection: (ok) => {
     connected = ok;
@@ -140,8 +141,8 @@ const help = () => log.info(
 
 const quit = () => {
   log.info('Spegnimento');
-  device.client.end(false, () => process.exit(0));
-  setTimeout(() => process.exit(0), 1000).unref();
+  device.shutdown(() => process.exit(0));
+  setTimeout(() => process.exit(0), 1500).unref();
 };
 
 startCli({

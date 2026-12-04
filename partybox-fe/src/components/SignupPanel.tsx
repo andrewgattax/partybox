@@ -46,7 +46,7 @@ export function SignupPanel({ systemState }: { systemState: Phase | undefined })
 
   return (
     <section className="panel signup" aria-labelledby="signup-title">
-      <h2 id="signup-title">Registra la tua card</h2>
+      <h2 id="signup-title">Registra un nuovo utente</h2>
 
       {state.phase === 'waiting' ? (
         <Waiting expiresAt={state.expiresAt} name={`${firstName.trim()} ${lastName.trim()}`} onCancel={cancel} />
@@ -56,7 +56,7 @@ export function SignupPanel({ systemState }: { systemState: Phase | undefined })
         </Outcome>
       ) : (
         <form onSubmit={onSubmit} noValidate>
-          <p className="signup__intro">Inserisci nome e cognome, poi appoggia la card NFC sul lettore.</p>
+          <p className="signup__intro">Inserisci nome e cognome, poi fai appoggiare la card NFC sul lettore.</p>
           <TextField
             id="first_name"
             label="Nome"

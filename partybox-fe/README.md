@@ -21,20 +21,48 @@ Il backend deve essere avviato (`../partybox-be`, vedi `../CLAUDE.md`).
 porta 8080: funziona anche aprendo il FE da un altro PC della rete. Impostarlo (`.env.local` o build arg)
 solo se il backend è su un'altra macchina o porta.
 
+## Pagine
+
+Valori calcolati dal backend: sul TV solo **mg/l**; in dashboard mg/l e **percentuale 0–100** (0 sobrio,
+100 coma etilico). I mV grezzi restano solo nel tooltip della dashboard.
+
+- **`/leaderboard`** — TV sopra il DJ. Tabellone viola a celle inclinate: top 10 in due tabelle da 5
+  (posizione, giocatore, mg/l), posti liberi con "—", primi tre in oro/argento/bronzo con shimmer.
+  La barra 0–100 è pronta in `Meter.tsx` ma per ora non è mostrata.
+  Quando cambia il primo in classifica parte l'annuncio a tutto schermo *TOP DESIGNATED DRIVER*
+  (suspense, nome che gira come una slot machine, rivelazione con valore e coriandoli, ~11 s).
+  Premere **`T`** sulla pagina per provare l'annuncio con il primo attuale.
+- **`/dashboard/users`** — tab Utenti: elenco con ricerca, modifica del nome, eliminazione, reset di tutte le
+  misure o di tutte le registrazioni (pulsanti con conferma a doppio click, disattivi durante misura o signup).
+- **`/dashboard`** — portatile dell'operatore, tema Ayu Dark. Pannello "Stato del sistema" colorato come il LED,
+  registrazione utenti, stato in tempo reale dei due Arduino
+  (online/offline, stato comandato dal BE, colore teorico del LED, ultimo evento), log di registrazioni
+  e misure, classifica compatta.
+
 ## Struttura
 
 ```
 src/
+├── App.tsx                 scelta della pagina in base al percorso
+├── router.ts               router minimale su History API
 ├── config.ts               API_URL, WS_URL
 ├── api/
-│   ├── types.ts            tipi dei messaggi WS, eventi SSE, ProblemDetail
+│   ├── types.ts            tipi dei messaggi WS, eventi SSE, storico, ProblemDetail
 │   ├── sse.ts              parser text/event-stream su ReadableStream (ignora i commenti :ping)
-│   └── signup.ts           POST /api/signup → ProblemError (400/409) oppure eventi SSE
+│   ├── signup.ts           POST /api/signup (+ cancel) → ProblemError (400/409) oppure eventi SSE
+│   └── activity.ts         GET /api/activity (storico per i log)
 ├── hooks/
-│   ├── useLiveFeed.ts      WebSocket nativo su /ws, backoff esponenziale 1s→30s, notifiche
-│   ├── useSignup.ts        stato del signup, AbortController (Annulla / chiusura pagina)
+│   ├── useLiveFeed.ts      WebSocket nativo su /ws, backoff 1s→30s, presenza Arduino, subscribe()
+│   ├── useActivity.ts      log della dashboard: storico + eventi live
+│   ├── useSignup.ts        stato del signup, annullamento esplicito
 │   └── useCountdown.ts     countdown verso expires_at, tempo trascorso
-└── components/             Leaderboard, StatusPanel, SignupPanel, Notifications, ConnectionBadge
+├── pages/                  LeaderboardPage, DashboardPage
+├── components/
+│   ├── leaderboard/        TopTakeover, Confetti, CountUp, useFlip (animazioni FLIP)
+│   ├── dashboard/          DeviceMonitor, ActivityLog, MiniLeaderboard
+│   ├── SignupPanel.tsx     form di registrazione (usato dalla dashboard)
+│   └── ConnectionBadge.tsx
+└── styles/                 leaderboard.css (TV), dashboard.css (operatore)
 ```
 
 Note:

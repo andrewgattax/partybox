@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { WS_URL } from '../config'
-import type { LeaderboardEntry, Phase, WsMessage } from '../api/types'
+import type { Devices, LeaderboardEntry, Phase, WsMessage } from '../api/types'
 
 export type ConnectionState = 'connecting' | 'open' | 'reconnecting'
 
@@ -16,14 +16,7 @@ export interface Measuring {
   started_at: number
 }
 
-export type NoticeKind = 'started' | 'result' | 'failed' | 'unknown'
-
-export interface Notice {
-  id: number
-  kind: NoticeKind
-  title: string
-  body: string
-}
+export type FeedListener = (msg: WsMessage) => void
 
 export interface LiveFeed {
   connection: ConnectionState
@@ -33,24 +26,19 @@ export interface LiveFeed {
   generatedAt: string | null
   status: SystemStatus | null
   measuring: Measuring | null
+  devices: Devices | null
   /** Ultimo utente misurato, per evidenziarne la riga. */
   lastResultUserId: number | null
-  notices: Notice[]
-  dismiss: (id: number) => void
+  /** Riceve ogni messaggio WS dopo che lo stato è stato aggiornato (per i log della dashboard). */
+  subscribe: (listener: FeedListener) => () => void
 }
 
 const BACKOFF_MIN_MS = 1_000
 const BACKOFF_MAX_MS = 30_000
-const NOTICE_TTL_MS = 7_000
-
-const FAIL_REASONS: Record<string, string> = {
-  timeout: 'Nessun risultato dal sensore entro il tempo limite',
-  invalid_value: 'Il sensore ha inviato un valore non valido',
-}
 
 /**
  * Connessione WebSocket nativa a `/ws` (PROJECT_SPECS §5d), con riconnessione a backoff
- * esponenziale. Alla (ri)connessione il BE manda subito `leaderboard` e `status`.
+ * esponenziale. Alla (ri)connessione il BE manda subito `leaderboard`, `status` e `devices`.
  */
 export function useLiveFeed(): LiveFeed {
   const [connection, setConnection] = useState<ConnectionState>('connecting')
@@ -59,82 +47,62 @@ export function useLiveFeed(): LiveFeed {
   const [generatedAt, setGeneratedAt] = useState<string | null>(null)
   const [status, setStatus] = useState<SystemStatus | null>(null)
   const [measuring, setMeasuring] = useState<Measuring | null>(null)
+  const [devices, setDevices] = useState<Devices | null>(null)
   const [lastResultUserId, setLastResultUserId] = useState<number | null>(null)
-  const [notices, setNotices] = useState<Notice[]>([])
 
   // nomi noti per user_id (da leaderboard e measure_started), per lo status MEASURING
   const names = useRef(new Map<number, string>())
-  const noticeSeq = useRef(0)
-  const noticeTimers = useRef(new Map<number, number>())
+  const listeners = useRef(new Set<FeedListener>())
 
-  const dismiss = useCallback((id: number) => {
-    setNotices((list) => list.filter((n) => n.id !== id))
-    const timer = noticeTimers.current.get(id)
-    if (timer !== undefined) {
-      clearTimeout(timer)
-      noticeTimers.current.delete(id)
+  const subscribe = useCallback((listener: FeedListener) => {
+    listeners.current.add(listener)
+    return () => {
+      listeners.current.delete(listener)
     }
   }, [])
 
-  const notify = useCallback(
-    (kind: NoticeKind, title: string, body: string) => {
-      const id = ++noticeSeq.current
-      setNotices((list) => [...list.slice(-4), { id, kind, title, body }])
-      noticeTimers.current.set(id, window.setTimeout(() => dismiss(id), NOTICE_TTL_MS))
-    },
-    [dismiss],
-  )
-
-  const handle = useCallback(
-    (msg: WsMessage) => {
-      switch (msg.type) {
-        case 'leaderboard':
-          for (const e of msg.entries) names.current.set(e.user_id, `${e.first_name} ${e.last_name}`)
-          setEntries(msg.entries)
-          setGeneratedAt(msg.generated_at)
-          break
-        case 'status':
-          setStatus({ state: msg.state, user_id: msg.user_id, expires_at: msg.expires_at })
-          if (msg.state === 'MEASURING' && msg.user_id !== undefined) {
-            const userId = msg.user_id
-            setMeasuring((prev) =>
-              prev?.user_id === userId
-                ? prev
-                : { user_id: userId, name: names.current.get(userId), started_at: Date.now() },
-            )
-          } else {
-            setMeasuring(null)
-          }
-          break
-        case 'measure_started': {
-          const name = `${msg.first_name} ${msg.last_name}`
-          names.current.set(msg.user_id, name)
+  const handle = useCallback((msg: WsMessage) => {
+    switch (msg.type) {
+      case 'leaderboard':
+        for (const e of msg.entries) names.current.set(e.user_id, `${e.first_name} ${e.last_name}`)
+        setEntries(msg.entries)
+        setGeneratedAt(msg.generated_at)
+        break
+      case 'status':
+        setStatus({ state: msg.state, user_id: msg.user_id, expires_at: msg.expires_at })
+        if (msg.state === 'MEASURING' && msg.user_id !== undefined) {
+          const userId = msg.user_id
           setMeasuring((prev) =>
-            prev?.user_id === msg.user_id ? { ...prev, name } : { user_id: msg.user_id, name, started_at: Date.now() },
+            prev?.user_id === userId ? prev : { user_id: userId, name: names.current.get(userId), started_at: Date.now() },
           )
-          notify('started', 'Misura avviata', `${name}, soffia nel sensore!`)
-          break
+        } else {
+          setMeasuring(null)
         }
-        case 'measure_result': {
-          const name = names.current.get(msg.user_id) ?? `Utente #${msg.user_id}`
-          setLastResultUserId(msg.user_id)
-          notify('result', 'Risultato', `${name}: ${msg.value_mv} mV`)
-          break
-        }
-        case 'measure_failed': {
-          const name = names.current.get(msg.user_id) ?? `Utente #${msg.user_id}`
-          notify('failed', `Misura fallita — ${name}`, FAIL_REASONS[msg.reason] ?? msg.reason)
-          break
-        }
-        case 'card_unknown':
-          notify('unknown', 'Card sconosciuta', `La card ${msg.uid} non è registrata. Registrati qui a fianco.`)
-          break
-        default:
-          console.warn('[ws] messaggio sconosciuto', msg)
+        break
+      case 'measure_started': {
+        const name = `${msg.first_name} ${msg.last_name}`
+        names.current.set(msg.user_id, name)
+        setMeasuring((prev) =>
+          prev?.user_id === msg.user_id ? { ...prev, name } : { user_id: msg.user_id, name, started_at: Date.now() },
+        )
+        break
       }
-    },
-    [notify],
-  )
+      case 'measure_result':
+        names.current.set(msg.user_id, `${msg.first_name} ${msg.last_name}`)
+        setLastResultUserId(msg.user_id)
+        break
+      case 'devices':
+        setDevices({ nfc: msg.nfc, sensor: msg.sensor })
+        break
+      case 'measure_failed':
+      case 'card_unknown':
+      case 'user_registered':
+        break // solo per i listener (log della dashboard)
+      default:
+        console.warn('[ws] messaggio sconosciuto', msg)
+    }
+    for (const listener of listeners.current) listener(msg)
+  }, [])
 
   useEffect(() => {
     let socket: WebSocket | null = null
@@ -170,9 +138,10 @@ export function useLiveFeed(): LiveFeed {
         const delay = Math.round(base / 2 + Math.random() * (base / 2))
         attempt++
         setConnection('reconnecting')
-        // lo stato del sistema non è più affidabile finché non arriva il nuovo snapshot
+        // stato e presenza non sono più affidabili finché non arriva il nuovo snapshot
         setStatus(null)
         setMeasuring(null)
+        setDevices(null)
 
         const deadline = Date.now() + delay
         setRetryIn(Math.ceil(delay / 1000))
@@ -186,16 +155,13 @@ export function useLiveFeed(): LiveFeed {
 
     connect()
 
-    const timers = noticeTimers.current
     return () => {
       disposed = true
       clearTimeout(reconnectTimer)
       clearInterval(countdownTimer)
       socket?.close()
-      for (const t of timers.values()) clearTimeout(t)
-      timers.clear()
     }
   }, [handle])
 
-  return { connection, retryIn, entries, generatedAt, status, measuring, lastResultUserId, notices, dismiss }
+  return { connection, retryIn, entries, generatedAt, status, measuring, devices, lastResultUserId, subscribe }
 }

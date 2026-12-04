@@ -7,7 +7,12 @@ export interface LeaderboardEntry {
   user_id: number
   first_name: string
   last_name: string
-  best_value_mv: number
+  /** Valore dell'ultima misura: è quello che conta in classifica. */
+  last_value_mv: number
+  /** mg/l di aria espirata (PROJECT_SPECS §6b), 2 decimali. */
+  last_mg_l: number
+  /** Scala 0 (sobrio) – 100 (coma etilico). */
+  last_percent: number
   measurements_count: number
   last_measured_at: string
 }
@@ -37,7 +42,12 @@ export interface WsMeasureStarted {
 export interface WsMeasureResult {
   type: 'measure_result'
   user_id: number
+  first_name: string
+  last_name: string
   value_mv: number
+  mg_l: number
+  percent: number
+  measured_at: string
 }
 
 export interface WsMeasureFailed {
@@ -51,6 +61,34 @@ export interface WsCardUnknown {
   uid: string
 }
 
+export interface WsUserRegistered {
+  type: 'user_registered'
+  user_id: number
+  first_name: string
+  last_name: string
+  registered_at: string
+}
+
+/** Presenza di un Arduino (§4.3). `since` null = mai visto dal BE. */
+export interface DevicePresence {
+  online: boolean
+  since: string | null
+}
+
+export interface Devices {
+  nfc: DevicePresence
+  sensor: DevicePresence
+}
+
+export interface WsDevices extends Devices {
+  type: 'devices'
+}
+
+export interface WsDataChanged {
+  type: 'data_changed'
+  scope: 'users' | 'measurements'
+}
+
 export type WsMessage =
   | WsLeaderboard
   | WsStatus
@@ -58,6 +96,47 @@ export type WsMessage =
   | WsMeasureResult
   | WsMeasureFailed
   | WsCardUnknown
+  | WsUserRegistered
+  | WsDevices
+  | WsDataChanged
+
+// ---- Gestione utenti (GET /api/users) ----
+
+export interface UserSummary {
+  user_id: number
+  first_name: string
+  last_name: string
+  registered_at: string
+  measurements_count: number
+  /** Assenti se l'utente non ha misure. */
+  best_mg_l?: number
+  best_percent?: number
+}
+
+// ---- Storico (GET /api/activity) ----
+
+export interface Registration {
+  user_id: number
+  first_name: string
+  last_name: string
+  registered_at: string
+}
+
+export interface MeasurementLog {
+  measurement_id: number
+  user_id: number
+  first_name: string
+  last_name: string
+  value_mv: number
+  mg_l: number
+  percent: number
+  measured_at: string
+}
+
+export interface Activity {
+  registrations: Registration[]
+  measurements: MeasurementLog[]
+}
 
 // ---- Errori REST (application/problem+json, BACKEND_SPECS.md A.3) ----
 

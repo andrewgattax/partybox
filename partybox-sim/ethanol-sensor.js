@@ -149,6 +149,7 @@ const device = connectDevice({
   url: opts.url,
   clientId: `sim-a2-etoh-${Math.random().toString(16).slice(2, 8)}`,
   subscribe: [TOPICS.measureRequest, TOPICS.sensorStatus],
+  presenceTopic: TOPICS.sensorOnline,
   log,
   onConnection: (ok) => {
     connected = ok;
@@ -170,8 +171,8 @@ const MODES = {
 
 const quit = () => {
   log.info('Spegnimento');
-  device.client.end(false, () => process.exit(0));
-  setTimeout(() => process.exit(0), 1000).unref();
+  device.shutdown(() => process.exit(0));
+  setTimeout(() => process.exit(0), 1500).unref();
 };
 
 startCli({

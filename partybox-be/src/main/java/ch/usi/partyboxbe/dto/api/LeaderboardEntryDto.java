@@ -7,7 +7,9 @@ public record LeaderboardEntryDto(
         long userId,
         String firstName,
         String lastName,
-        int bestValueMv,
+        int lastValueMv,
+        double lastMgL,
+        int lastPercent,
         long measurementsCount,
         Instant lastMeasuredAt) {
 }

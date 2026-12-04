@@ -109,9 +109,11 @@ public class MeasurementService {
             return;
         }
 
-        measurementRepository.save(new Measurement(userRepository.getReferenceById(user.id()), value));
+        // saveAndFlush: measured_at (@CreationTimestamp) è valorizzato quando parte l'evento
+        Measurement saved = measurementRepository.saveAndFlush(
+                new Measurement(userRepository.getReferenceById(user.id()), value));
         log.info("[MEASURE] Misura salvata: {} mV per {} (richiesta {})", value, user.fullName(), result.requestId());
-        events.publishEvent(new MeasurementCompletedEvent(result.requestId(), user, value));
+        events.publishEvent(new MeasurementCompletedEvent(result.requestId(), user, value, saved.getMeasuredAt()));
     }
 
     /** Timeout della misura: A2 non ha risposto. */

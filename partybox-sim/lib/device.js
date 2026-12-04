@@ -27,22 +27,29 @@ export function parseArgs(argv, defaults) {
  * @param {string} o.url         broker, es. mqtt://localhost:1883
  * @param {string} o.clientId
  * @param {string[]} o.subscribe topic da sottoscrivere a ogni connessione
+ * @param {string} o.presenceTopic topic di presenza (PROJECT_SPECS §4.3): Last Will offline, online alla connessione
  * @param {object} o.log         logger del dispositivo
  * @param {(topic: string, json: any, raw: string, retained: boolean) => void} o.onMessage
  * @param {(connected: boolean) => void} o.onConnection
  */
-export function connectDevice({ url, clientId, subscribe, log, onMessage, onConnection }) {
+export function connectDevice({ url, clientId, subscribe, presenceTopic, log, onMessage, onConnection }) {
   log.info(`Connessione al broker ${url} come ${clientId}…`);
+  const offline = JSON.stringify({ online: false });
   const client = mqtt.connect(url, {
     clientId,
     clean: true,
     protocolVersion: 4, // MQTT 3.1.1 come ArduinoMqttClient
     reconnectPeriod: 5000, // RETRY_DELAY_MS del firmware
     connectTimeout: 5000,
+    // se la connessione cade senza preavviso è il broker a dire che siamo offline
+    will: { topic: presenceTopic, payload: offline, qos: 1, retain: true },
   });
 
   client.on('connect', () => {
     log.info('Connesso al broker');
+    const online = JSON.stringify({ online: true });
+    log.mqttOut(presenceTopic, `${online} (retained, Last Will ${offline})`);
+    client.publish(presenceTopic, online, { qos: 1, retain: true });
     client.subscribe(subscribe, { qos: 1 }, (err) => {
       if (err) log.error(`Iscrizione fallita: ${err.message}`);
       else log.info(`Iscritto a ${subscribe.join(', ')}`);
@@ -81,7 +88,14 @@ export function connectDevice({ url, clientId, subscribe, log, onMessage, onConn
     return true;
   };
 
-  return { client, publish };
+  /** Spegnimento ordinato: dichiara offline (retained), poi chiude. */
+  const shutdown = (done) => {
+    if (!client.connected) return client.end(false, done);
+    log.mqttOut(presenceTopic, `${offline} (retained)`);
+    client.publish(presenceTopic, offline, { qos: 1, retain: true }, () => client.end(false, done));
+  };
+
+  return { client, publish, shutdown };
 }
 
 /** Prompt dei comandi. Con stdin non interattivo (pipe) il programma resta vivo a fine input. */

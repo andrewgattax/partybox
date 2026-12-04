@@ -41,6 +41,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.springframework.test.util.ReflectionTestUtils;
 
 class MeasurementServiceTests {
 
@@ -132,15 +133,20 @@ class MeasurementServiceTests {
             User marioRef = new User("Mario", "Rossi", "04A1B2C3");
             when(userService.getById(42)).thenReturn(MARIO);
             when(userRepository.getReferenceById(42L)).thenReturn(marioRef);
+            when(measurementRepository.saveAndFlush(any(Measurement.class))).thenAnswer(inv -> {
+                Measurement m = inv.getArgument(0);
+                ReflectionTestUtils.setField(m, "measuredAt", NOW);
+                return m;
+            });
 
             service.onMeasureResult(new MeasureResultMessage(42L, REQUEST_ID, 1234));
 
             verify(stateService).complete(REQUEST_ID);
             ArgumentCaptor<Measurement> saved = ArgumentCaptor.forClass(Measurement.class);
-            verify(measurementRepository).save(saved.capture());
+            verify(measurementRepository).saveAndFlush(saved.capture());
             assertThat(saved.getValue().getValueMv()).isEqualTo(1234);
             assertThat(saved.getValue().getUser()).isSameAs(marioRef);
-            assertThat(events).containsExactly(new MeasurementCompletedEvent(REQUEST_ID, MARIO, 1234));
+            assertThat(events).containsExactly(new MeasurementCompletedEvent(REQUEST_ID, MARIO, 1234, NOW));
         }
 
         @Test
@@ -172,7 +178,7 @@ class MeasurementServiceTests {
 
             service.onMeasureResult(new MeasureResultMessage(42L, REQUEST_ID, 1234));
 
-            verify(measurementRepository, never()).save(any());
+            verify(measurementRepository, never()).saveAndFlush(any());
             assertThat(events).isEmpty();
         }
 
@@ -184,7 +190,7 @@ class MeasurementServiceTests {
             service.onMeasureResult(new MeasureResultMessage(42L, REQUEST_ID, value));
 
             verify(stateService).complete(REQUEST_ID);
-            verify(measurementRepository, never()).save(any());
+            verify(measurementRepository, never()).saveAndFlush(any());
             assertThat(events).containsExactly(
                     new MeasurementFailedEvent(REQUEST_ID, MARIO, MeasurementFailedEvent.Reason.INVALID_VALUE));
         }
@@ -193,15 +199,16 @@ class MeasurementServiceTests {
         @ValueSource(ints = {0, 3300})
         void boundaryValuesAreAccepted(int value) {
             when(userService.getById(42)).thenReturn(MARIO);
+            when(measurementRepository.saveAndFlush(any(Measurement.class))).thenAnswer(inv -> inv.getArgument(0));
 
             service.onMeasureResult(new MeasureResultMessage(42L, REQUEST_ID, value));
 
-            verify(measurementRepository).save(any());
+            verify(measurementRepository).saveAndFlush(any());
         }
 
         private void assertDiscarded() {
             verify(stateService, never()).complete(any());
-            verify(measurementRepository, never()).save(any());
+            verify(measurementRepository, never()).saveAndFlush(any());
             assertThat(events).isEmpty();
         }
     }

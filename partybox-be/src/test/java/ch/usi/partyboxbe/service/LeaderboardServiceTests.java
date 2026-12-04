@@ -54,10 +54,10 @@ class LeaderboardServiceTests {
 
         assertThat(dto.generatedAt()).isEqualTo(NOW);
         assertThat(dto.entries()).containsExactly(
-                new LeaderboardEntryDto(1, 42L, "Mario", "Rossi", 1234, 3L, measuredAt));
+                new LeaderboardEntryDto(1, 42L, "Mario", "Rossi", 1234, 0.69, 32, 3L, measuredAt));
     }
 
-    private static LeaderboardRow row(long userId, int bestValueMv) {
-        return new LeaderboardRow(userId, "Nome" + userId, "Cognome" + userId, bestValueMv, 1L, NOW);
+    private static LeaderboardRow row(long userId, int lastValueMv) {
+        return new LeaderboardRow(userId, "Nome" + userId, "Cognome" + userId, lastValueMv, 1L, NOW);
     }
 }

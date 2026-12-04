@@ -29,7 +29,8 @@ class DevicePublisherTests {
     void setUp() {
         var topics = new MqttProperties.Topics(
                 "alcolbox/nfc/scan", "alcolbox/nfc/signup", "alcolbox/nfc/status", "alcolbox/nfc/feedback",
-                "alcolbox/measure/request", "alcolbox/measure/result", "alcolbox/sensor/status");
+                "alcolbox/measure/request", "alcolbox/measure/result", "alcolbox/sensor/status",
+                "alcolbox/nfc/online", "alcolbox/sensor/online");
         var props = new MqttProperties("tcp://localhost:1883", "test", 1, topics);
         publisher = new DevicePublisher(gateway, props, TestJson.mapper());
     }

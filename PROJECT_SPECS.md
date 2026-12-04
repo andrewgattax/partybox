@@ -15,7 +15,7 @@ leaderboard web.
 | A1 | **Arduino 1 — NFC Reader** | Legge l'UID della card NFC e lo pubblica su MQTT (login o signup); LED di stato pilotati dal BE | `partybox-ard/nfcscanner/` *(scheletro, da implementare)* |
 | A2 | **Arduino 2 — Ethanol sensor** | Su comando MQTT esegue una misura di etanolo e pubblica il risultato; LED/display di stato | `partybox-ard/ethsensor/` |
 | BE | **Backend** | Login/registrazione card, orchestrazione misure, macchina a stati + eventi di status agli Arduino, classifica, WebSocket verso FE | `partybox-be/` |
-| FE | **Frontend** | Leaderboard live via WebSocket + form di signup (esito via SSE) | `partybox-fe/` |
+| FE | **Frontend** | `/leaderboard` (TV, classifica live) e `/dashboard` (operatore: signup via SSE, stato Arduino, log) | `partybox-fe/` |
 | MQ | **Broker MQTT** | Bus di messaggi tra Arduino e BE (Mosquitto 2, porta 1883) | `compose.yaml` |
 | DB | **MySQL** | Persistenza utenti, card e misurazioni (MySQL 8.4, schema da JPA) | `compose.yaml` |
 
@@ -125,6 +125,17 @@ Gli status sono pubblicati **retained**: un Arduino che si riavvia riceve subito
 lo stato corrente. I feedback sono eventi **non retained** e brevi, per esempio
 un lampeggio verde o rosso.
 
+### 4.3 Presenza (online/offline)
+
+Ogni Arduino dichiara se è connesso, così la dashboard sa se è acceso:
+1. Alla connessione MQTT imposta come **Last Will** `{"online": false}` (retained, QoS 1)
+   sul proprio topic di presenza: se cade la connessione, è il broker a pubblicarlo.
+2. Appena connesso pubblica `{"online": true}` (retained).
+3. Prima di uno spegnimento ordinato pubblica `{"online": false}` (retained).
+
+Il BE tiene lo stato di presenza (con l'istante dell'ultimo cambio) e lo inoltra al FE.
+Essendo retained, il BE lo riceve anche se si avvia dopo gli Arduino.
+
 ## 5. Contratto MQTT
 
 Payload in JSON. Prefisso topic `alcolbox/`.
@@ -138,6 +149,8 @@ Payload in JSON. Prefisso topic `alcolbox/`.
 | `alcolbox/measure/request` | BE → A2 | no | `{"user_id": 42, "request_id": "uuid"}` |
 | `alcolbox/measure/result` | A2 → BE | no | `{"user_id": 42, "request_id": "uuid", "value_mv": 1234}` |
 | `alcolbox/sensor/status` | BE → A2 | **sì** | `{"state": "IDLE"}` · `{"state": "MEASURING", "user_id": 42, "name": "Mario Rossi"}` |
+| `alcolbox/nfc/online` | A1 → BE | **sì** | `{"online": true}` · Last Will `{"online": false}` (vedi 4.3) |
+| `alcolbox/sensor/online` | A2 → BE | **sì** | `{"online": true}` · Last Will `{"online": false}` (vedi 4.3) |
 
 Note:
 - A1 decide su quale topic pubblicare in base all'ultimo `nfc/status` ricevuto:
@@ -146,6 +159,7 @@ Note:
 - A2 accetta una sola misura alla volta. Un `request` ricevuto mentre misura
   viene ignorato.
 - `request_id` permette al BE di scartare risultati e scan duplicati o scaduti.
+- Presenza (`*/online`): implementata nei simulatori (`partybox-sim/`), da aggiungere ai firmware.
 - **Stato attuale del firmware A2** (`partybox-ard/ethsensor/`): ascolta il topic
   `ethsensor`, accetta il payload testuale `MEASURE` e pubblica
   `Max Value: <mV>` sullo stesso topic. Va migrato al contratto sopra.
@@ -161,6 +175,17 @@ Tutti i JSON (REST, SSE, MQTT, WS) sono in `snake_case`. Gli errori REST sono
 | `POST` | `/api/signup/{request_id}/cancel` | — | `204` sempre, anche se il signup era già concluso (idempotente) · `400` `request_id` non UUID |
 | `GET` | `/api/leaderboard` | — | `200` stesso formato del messaggio WS `leaderboard` |
 | `GET` | `/api/status` | — | `200` `{"state": "IDLE" \| "SIGNUP" \| "MEASURING", "user_id"?, "expires_at"?}` |
+| `GET` | `/api/devices` | — | `200` stesso formato del messaggio WS `devices` (senza `type`) |
+| `GET` | `/api/users` | — | `200` `[{"user_id", "first_name", "last_name", "registered_at", "measurements_count", "best_mg_l"?, "best_percent"?}]`, più recenti prima (best assenti se nessuna misura) |
+| `PATCH` | `/api/users/{id}` | `{"first_name", "last_name"}` | `200` utente aggiornato · `400` dati non validi · `404` |
+| `DELETE` | `/api/users/{id}` | — | `204` utente e sue misure eliminati · `404` · `409` sistema non `IDLE` |
+| `DELETE` | `/api/users` | — | `204` **tutti** gli utenti e tutte le misure eliminati · `409` sistema non `IDLE` |
+| `DELETE` | `/api/measurements` | — | `204` **tutte** le misure eliminate (gli utenti restano) · `409` sistema non `IDLE` |
+
+Gli endpoint di gestione (`/api/users`, `DELETE /api/measurements`) servono alla dashboard
+dell'operatore. Le eliminazioni sono rifiutate con `409` (`system_busy`) durante una misura o un
+signup. Dopo ogni modifica il BE manda via WebSocket la `leaderboard` aggiornata e `data_changed`.
+| `GET` | `/api/activity?limit=20` | — | `200` `{"registrations": [{"user_id", "first_name", "last_name", "registered_at"}], "measurements": [{"measurement_id", "user_id", "first_name", "last_name", "value_mv", "mg_l", "percent", "measured_at"}]}`, più recenti prima; `limit` 1–100 (default 20) |
 | `GET` | `/actuator/health` | — | `200` / `503` `{"status": "UP" \| "DOWN", "components": {"db": ..., "mqtt": ...}}` (senza dettagli) |
 
 CORS: `/api/**` e `/ws` accettano le origini di `partybox.cors.allowed-origin-patterns`
@@ -206,16 +231,30 @@ Endpoint `ws://<host>:8080/ws`, WebSocket puro (niente STOMP): si usa l'API
 campo `type`:
 
 ```json
-{"type": "leaderboard", "generated_at": "...", "entries": [{"rank": 1, "user_id": 42, "first_name": "Mario", "last_name": "Rossi", "best_value_mv": 1234, "measurements_count": 3, "last_measured_at": "..."}]}
+{"type": "leaderboard", "generated_at": "...", "entries": [{"rank": 1, "user_id": 42, "first_name": "Mario", "last_name": "Rossi", "last_value_mv": 1234, "last_mg_l": 0.69, "last_percent": 32, "measurements_count": 3, "last_measured_at": "..."}]}
 {"type": "status", "state": "IDLE" | "SIGNUP" | "MEASURING", "user_id": 42, "expires_at": "..."}
 {"type": "measure_started", "user_id": 42, "first_name": "Mario", "last_name": "Rossi"}
-{"type": "measure_result", "user_id": 42, "value_mv": 1234}
+{"type": "measure_result", "user_id": 42, "first_name": "Mario", "last_name": "Rossi", "value_mv": 1234, "mg_l": 0.69, "percent": 32, "measured_at": "..."}
 {"type": "measure_failed", "user_id": 42, "reason": "timeout"}
 {"type": "card_unknown", "uid": "04A1B2C3D4"}
+{"type": "user_registered", "user_id": 43, "first_name": "Luigi", "last_name": "Verdi", "registered_at": "..."}
+{"type": "devices", "nfc": {"online": true, "since": "..."}, "sensor": {"online": false, "since": "..."}}
+{"type": "data_changed", "scope": "users" | "measurements"}
 ```
 
-Alla connessione il BE invia subito lo snapshot `leaderboard` e lo `status`
-corrente.
+`user_registered` annuncia a tutti i client che un utente si è registrato (per i log
+della dashboard); l'esito del singolo signup resta sullo stream SSE di chi l'ha avviato.
+
+`data_changed` arriva dopo una modifica fatta dalla dashboard (utente rinominato o eliminato, reset):
+i client ricaricano liste e log (`GET /api/users`, `GET /api/activity`). Subito prima arriva la
+`leaderboard` aggiornata. Un cambio del primo dovuto a una modifica **non** è un "nuovo primo" (niente
+annuncio sul TV): l'annuncio parte solo se il nuovo primo è chi ha appena fatto una misura.
+
+`devices` arriva a ogni cambio di presenza (4.3); `since` è null finché il BE non ha
+ricevuto nulla da quel dispositivo.
+
+Alla connessione il BE invia subito lo snapshot `leaderboard`, lo `status` e i
+`devices` correnti.
 
 Ordine dei messaggi per una misura riuscita: `status` (MEASURING),
 `measure_started`, `status` (IDLE), `measure_result`, `leaderboard`. Il WebSocket serve per leaderboard e stato globale. Gli esiti del
@@ -246,18 +285,48 @@ CREATE TABLE measurements (
 );
 ```
 
-Leaderboard = per utente il **valore massimo** di `value_mv`, ordinato
-decrescente; a pari valore stesso rank (1, 1, 3). Sono inclusi solo gli utenti
-con almeno una misura.
+Leaderboard = per utente l'**ultima misura** (`measured_at` più recente; a pari
+istante l'`id` più alto), ordinata per `value_mv` decrescente; a pari valore stesso
+rank (1, 1, 3). Sono inclusi solo gli utenti con almeno una misura. Una nuova misura
+più bassa fa quindi scendere l'utente in classifica (ha smaltito).
+Il best per utente resta solo in `GET /api/users` (dashboard).
+
+## 6b. Conversione mV → mg/l → scala 0–100
+
+Su DB si salva il valore grezzo del sensore (`value_mv`). Il BE lo converte in uscita;
+la conversione è monotona, quindi l'ordine della classifica non cambia.
+
+1. **mV → mg/l di aria espirata** (scala **inventata, da calibrare** sul sensore reale):
+   `mg_l = max(0, (value_mv − 200) / 1500)`, arrotondato a 2 decimali.
+   200 mV ≈ aria pulita; 3300 mV (fondo scala) ≈ 2,07 mg/l.
+2. **mg/l → percentuale 0–100** (0 sobrio, 100 coma etilico): interpolazione lineare tra
+   i punti della tabella, 100 oltre i 2,00 mg/l, arrotondata all'intero.
+
+| Scala | Aria espirata | Sangue | Stato |
+|------:|--------------:|-------:|-------|
+| 0 | 0,00 mg/l | 0,0 ‰ | Sobrietà completa |
+| 5 | 0,10 mg/l | 0,2 ‰ | Leggero calore, rilassamento (oltre il limite per neopatentati in Svizzera) |
+| 12 | 0,25 mg/l | 0,5 ‰ | Limite legale alla guida |
+| 20 | 0,40 mg/l | 0,8 ‰ | Ebbrezza qualificata |
+| 35 | 0,75 mg/l | 1,5 ‰ | Ubriachezza netta |
+| 60 | 1,25 mg/l | 2,5 ‰ | Intossicazione grave |
+| 85 | 1,75 mg/l | 3,5 ‰ | Stato stuporoso |
+| 100 | 2,00+ mg/l | 4,0+ ‰ | Coma etilico |
+
+Campi JSON: `mg_l` (numero, 2 decimali) e `percent` (intero 0–100); nella classifica
+`last_mg_l` e `last_percent`, accanto a `last_value_mv` che resta; in `GET /api/users`
+`best_mg_l` e `best_percent`.
 
 ## 7. Decisioni aperte
 
 - Modello e libreria del lettore NFC su A1.
-- Criterio di classifica: implementato il max assoluto; alternative (ultima misura,
-  per serata) da valutare.
-- Unità mostrata: mV grezzi o conversione in ppm / stima (non calibrata).
+- Criterio di classifica: implementata l'ultima misura per utente (prima era il max
+  assoluto); classifica per serata da valutare.
+- Calibrazione: la conversione mV → mg/l (6b) è inventata; va tarata sul sensore reale.
 - Deploy: `compose.yaml` alla radice avvia tutto (broker, DB, BE, FE); manca un deploy fuori dalla rete locale.
 - Sicurezza MQTT (utente/password, TLS) — per ora rete locale senza auth.
+- Autenticazione degli endpoint di gestione (`/api/users`, reset): per ora chiunque sulla rete può
+  modificare o cancellare i dati.
 
 ## 8. Note operative
 
