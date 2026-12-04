@@ -80,7 +80,7 @@ class SignupServiceTests {
         service.onCardScanned(new NfcSignupMessage("04:a1:b2:c3", REQUEST_ID));
 
         verify(stateService).complete(REQUEST_ID);
-        assertThat(events).containsExactly(new SignupCompletedEvent(REQUEST_ID, MARIO));
+        assertThat(events).containsExactly(new SignupCompletedEvent(REQUEST_ID, MARIO, "04A1B2C3"));
         assertThat(service.pendingCount()).isZero();
     }
 

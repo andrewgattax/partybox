@@ -31,6 +31,10 @@ Valori calcolati dal backend: sul TV solo **mg/l**; in dashboard mg/l e **percen
   La barra 0–100 è pronta in `Meter.tsx` ma per ora non è mostrata.
   Quando cambia il primo in classifica parte l'annuncio a tutto schermo *TOP DESIGNATED DRIVER*
   (suspense, nome che gira come una slot machine, rivelazione con valore e coriandoli, ~11 s).
+  L'annuncio suona `public/designateddriver.mp3` dal primo istante. I browser bloccano l'audio finché
+  nessuno ha interagito con la pagina: in quel caso compare l'avviso "Clicca o premi un tasto per attivare
+  l'audio", e basta un click o un tasto una volta dopo aver aperto la pagina. Per un TV senza tastiera:
+  Chrome con `--autoplay-policy=no-user-gesture-required` (o in modalità kiosk) non chiede nulla.
   Premere **`T`** sulla pagina per provare l'annuncio con il primo attuale.
 - **`/dashboard/users`** — tab Utenti: elenco con ricerca, modifica del nome, eliminazione, reset di tutte le
   misure o di tutte le registrazioni (pulsanti con conferma a doppio click, disattivi durante misura o signup).

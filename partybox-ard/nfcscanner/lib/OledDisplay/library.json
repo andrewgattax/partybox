@@ -1,0 +1,8 @@
+{
+  "name": "OledDisplay",
+  "version": "0.1.0",
+  "description": "Schermate di A1 sul display OLED Waveshare 1.5\" SSD1327 in SPI (solo nfcscanner)",
+  "frameworks": "arduino",
+  "platforms": "ststm32",
+  "dependencies": [{ "name": "U8g2" }]
+}

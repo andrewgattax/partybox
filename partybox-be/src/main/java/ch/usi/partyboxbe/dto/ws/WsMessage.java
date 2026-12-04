@@ -78,10 +78,10 @@ public sealed interface WsMessage {
 
     /** Nuovo utente registrato (per i log della dashboard; l'esito del signup resta su SSE). */
     @JsonTypeName("user_registered")
-    record WsUserRegistered(long userId, String firstName, String lastName, Instant registeredAt)
+    record WsUserRegistered(long userId, String firstName, String lastName, String cardUid, Instant registeredAt)
             implements WsMessage {
-        public static WsUserRegistered from(UserDto user) {
-            return new WsUserRegistered(user.id(), user.firstName(), user.lastName(), user.createdAt());
+        public static WsUserRegistered from(UserDto user, String cardUid) {
+            return new WsUserRegistered(user.id(), user.firstName(), user.lastName(), cardUid, user.createdAt());
         }
     }
 

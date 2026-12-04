@@ -87,7 +87,12 @@ export function useActivity(feed: LiveFeed): ActivityState {
           case 'measure_failed':
             setLastSensorEvent({
               at: now,
-              text: msg.reason === 'timeout' ? 'Nessun risultato entro il timeout' : `Misura scartata (${msg.reason})`,
+              text:
+                msg.reason === 'timeout'
+                  ? 'Nessun risultato entro il timeout'
+                  : msg.reason === 'sensor_not_ready'
+                    ? 'Login rifiutato: sensore in riscaldamento'
+                    : `Misura scartata (${msg.reason})`,
               tone: 'error',
             })
             break

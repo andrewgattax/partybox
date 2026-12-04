@@ -6,6 +6,7 @@ import ch.usi.partyboxbe.event.MeasurementCompletedEvent;
 import ch.usi.partyboxbe.event.MeasurementFailedEvent;
 import ch.usi.partyboxbe.event.MeasurementStartedEvent;
 import ch.usi.partyboxbe.model.AlcoholScale;
+import ch.usi.partyboxbe.service.LeaderboardService;
 import ch.usi.partyboxbe.event.ScanRejectedEvent;
 import ch.usi.partyboxbe.event.UnknownCardScannedEvent;
 import lombok.RequiredArgsConstructor;
@@ -23,6 +24,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 public class MeasurementDeviceListener {
 
     private final DevicePublisher publisher;
+    private final LeaderboardService leaderboardService;
 
     @EventListener
     public void onMeasurementStarted(MeasurementStartedEvent event) {
@@ -30,16 +32,23 @@ public class MeasurementDeviceListener {
         publisher.publishNfcFeedback(NfcFeedbackMessage.ok(event.user().fullName()));
     }
 
-    /** Dopo il commit, come la leaderboard: il display mostra solo misure davvero salvate. */
+    /**
+     * Dopo il commit, come la leaderboard: il display mostra solo misure davvero salvate, con la
+     * posizione in classifica che già le include.
+     */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onMeasurementCompleted(MeasurementCompletedEvent event) {
         double mgL = AlcoholScale.fromMillivolts(event.valueMv()).mgL();
-        publisher.publishNfcFeedback(NfcFeedbackMessage.measured(event.user().fullName(), mgL));
+        Integer rank = leaderboardService.rankOf(event.user().id()).orElse(null);
+        publisher.publishNfcFeedback(NfcFeedbackMessage.measured(event.user().fullName(), mgL, rank));
     }
 
     @EventListener
     public void onMeasurementFailed(MeasurementFailedEvent event) {
-        publisher.publishNfcFeedback(NfcFeedbackMessage.error(NfcFeedbackMessage.Reason.MEASURE_FAILED));
+        publisher.publishNfcFeedback(NfcFeedbackMessage.error(
+                event.reason() == MeasurementFailedEvent.Reason.SENSOR_NOT_READY
+                        ? NfcFeedbackMessage.Reason.SENSOR_NOT_READY
+                        : NfcFeedbackMessage.Reason.MEASURE_FAILED));
     }
 
     @EventListener

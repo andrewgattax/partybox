@@ -338,7 +338,7 @@
   box-shadow: 0 0 0 6px color-mix(in srgb, var(--state) 22%, transparent), 0 0 26px var(--state);
 }
 .sysstate--signup .sysstate__led {
-  animation: led-blink 1s steps(2) infinite;
+  animation: led-breathe 2s ease-in-out infinite;
 }
 .sysstate--measuring .sysstate__led {
   animation: sys-pulse 1.2s ease-in-out infinite;
@@ -449,12 +449,15 @@
   background: #ffffff26;
 }
 .led--green { background: var(--green); box-shadow: 0 0 10px var(--green); }
-.led--blue { background: var(--blue); box-shadow: 0 0 10px var(--blue); animation: led-blink 1s steps(2) infinite; }
+.led--blue { background: var(--blue); box-shadow: 0 0 10px var(--blue); }
 .led--yellow { background: var(--yellow); box-shadow: 0 0 10px var(--yellow); }
 .led--red { background: var(--red); box-shadow: 0 0 10px var(--red); }
+.led--purple { background: #b98cff; box-shadow: 0 0 10px #b98cff; }
+/* Il LED vero respira sempre tra il 100% e il 60% (PROJECT_SPECS §4.5) */
+.led:not(.led--off) { animation: led-breathe 2s ease-in-out infinite; }
 
-@keyframes led-blink {
-  50% { opacity: 0.25; }
+@keyframes led-breathe {
+  50% { opacity: 0.6; }
 }
 
 .tone--ok { color: var(--green); }
@@ -506,6 +509,16 @@
 .log__meta {
   min-width: 26px;
   text-align: right;
+}
+
+/* UID della card NFC: monospace, come lo stampano lettore e simulatori */
+.uid {
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  white-space: nowrap;
 }
 
 @keyframes log-new {
@@ -895,6 +908,7 @@
   letter-spacing: 0.2em;
   text-align: left;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 .utable td {
   padding: 9px 12px;

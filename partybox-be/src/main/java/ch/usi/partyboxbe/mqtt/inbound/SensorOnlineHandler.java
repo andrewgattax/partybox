@@ -27,6 +27,6 @@ public class SensorOnlineHandler implements InboundMessageHandler<DeviceOnlineMe
 
     @Override
     public void handle(DeviceOnlineMessage message) {
-        presenceService.update(Device.SENSOR, message.online());
+        presenceService.update(Device.SENSOR, message.online(), message.ready());
     }
 }

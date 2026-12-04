@@ -3,6 +3,7 @@ import type { LeaderboardEntry } from '../api/types'
 import { CountUp } from '../components/leaderboard/CountUp'
 import { FitText } from '../components/leaderboard/FitText'
 import { TopTakeover } from '../components/leaderboard/TopTakeover'
+import { useAudioUnlock } from '../components/leaderboard/takeoverSound'
 import { useFlip } from '../components/leaderboard/useFlip'
 import { mgL, pad } from '../format'
 import type { LiveFeed } from '../hooks/useLiveFeed'
@@ -35,6 +36,8 @@ const HOLD_MS = 2000
 /** Schermata per il TV sopra il DJ: solo classifica, festa e annuncio del nuovo primo. */
 export function LeaderboardPage({ feed }: { feed: LiveFeed }) {
   const entries = feed.entries
+  // audio dell'annuncio: il browser lo blocca finché qualcuno non clicca o preme un tasto sulla pagina
+  const audio = useAudioUnlock()
 
   // ---- nuovo primo in classifica ----
   const [queue, setQueue] = useState<LeaderboardEntry[]>([])
@@ -89,7 +92,15 @@ export function LeaderboardPage({ feed }: { feed: LiveFeed }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [entries])
 
-  const finishTakeover = useCallback(() => setQueue((q) => q.slice(1)), [])
+  // annunci già conclusi: identifica quello corrente. Non dipende dalla lunghezza della coda, così un
+  // nuovo annuncio accodato non fa ripartire (animazione e audio) quello in corso
+  const [doneCount, setDoneCount] = useState(0)
+  // unico per ogni apertura della pagina: rientrando, doneCount riparte da 0 ma l'id non si ripete
+  const [pageId] = useState(() => Math.random().toString(36).slice(2, 8))
+  const finishTakeover = useCallback(() => {
+    setQueue((q) => q.slice(1))
+    setDoneCount((n) => n + 1)
+  }, [])
 
   // riga appena aggiornata: pulsazione, riavviata a ogni nuova classifica (chiave = generated_at)
   const pulseUserId = held ? null : feed.lastResultUserId
@@ -169,7 +180,20 @@ export function LeaderboardPage({ feed }: { feed: LiveFeed }) {
 
       {feed.connection !== 'open' && shown !== null && <div className="lb__offline">riconnessione…</div>}
 
-      {queue[0] && <TopTakeover key={`${queue[0].user_id}-${queue.length}`} entry={queue[0]} onDone={finishTakeover} />}
+      {audio === 'locked' && (
+        <div className="lb__audio" role="status">
+          <span aria-hidden>🔇</span> Clicca o premi un tasto per attivare l'audio
+        </div>
+      )}
+
+      {queue[0] && (
+        <TopTakeover
+          key={`${pageId}-${doneCount}`}
+          id={`${pageId}-${doneCount}`}
+          entry={queue[0]}
+          onDone={finishTakeover}
+        />
+      )}
     </div>
   )
 }

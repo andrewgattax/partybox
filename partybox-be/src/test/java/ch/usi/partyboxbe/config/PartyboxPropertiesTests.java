@@ -14,6 +14,7 @@ class PartyboxPropertiesTests {
             .withPropertyValues(
                     "partybox.signup.timeout=30s",
                     "partybox.signup.heartbeat=5s",
+                    "partybox.signup.status-refresh=5s",
                     "partybox.measurement.timeout=15s",
                     "partybox.cors.allowed-origin-patterns=http://*:5173");
 
@@ -23,6 +24,7 @@ class PartyboxPropertiesTests {
             assertThat(context).hasNotFailed();
             PartyboxProperties props = context.getBean(PartyboxProperties.class);
             assertThat(props.signup().timeout()).isEqualTo(Duration.ofSeconds(30));
+            assertThat(props.signup().statusRefresh()).isEqualTo(Duration.ofSeconds(5));
             assertThat(props.measurement().timeout()).isEqualTo(Duration.ofSeconds(15));
             assertThat(props.cors().allowedOriginPatterns()).containsExactly("http://*:5173");
         });
@@ -31,6 +33,12 @@ class PartyboxPropertiesTests {
     @Test
     void rejectsZeroTimeout() {
         runner.withPropertyValues("partybox.signup.timeout=0s")
+                .run(context -> assertThat(context).hasFailed());
+    }
+
+    @Test
+    void rejectsTooFrequentSignupRefresh() {
+        runner.withPropertyValues("partybox.signup.status-refresh=100ms")
                 .run(context -> assertThat(context).hasFailed());
     }
 

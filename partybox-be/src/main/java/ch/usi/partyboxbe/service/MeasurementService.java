@@ -42,6 +42,7 @@ public class MeasurementService {
     private final UserService userService;
     private final UserRepository userRepository;
     private final MeasurementRepository measurementRepository;
+    private final DevicePresenceService presenceService;
     private final ApplicationEventPublisher events;
 
     /**
@@ -66,6 +67,12 @@ public class MeasurementService {
         }
 
         UserDto u = user.get();
+        if (presenceService.sensorNotReady()) {
+            log.info("[MEASURE] Non avviata per {} (utente {}): sensore offline o in riscaldamento", u.fullName(), u.id());
+            events.publishEvent(new MeasurementFailedEvent(null, u, MeasurementFailedEvent.Reason.SENSOR_NOT_READY));
+            return;
+        }
+
         SystemState measuring;
         try {
             measuring = stateService.beginMeasurement(u.id(), u.fullName());
@@ -109,9 +116,15 @@ public class MeasurementService {
             return;
         }
 
+        Integer baseline = result.baselineMv();
+        if (baseline != null && (baseline < 0 || baseline > MAX_VALUE_MV)) {
+            log.warn("[MEASURE] Linea di base fuori scala {} mV ignorata (richiesta {})", baseline, result.requestId());
+            baseline = null;
+        }
+
         // saveAndFlush: measured_at (@CreationTimestamp) è valorizzato quando parte l'evento
         Measurement saved = measurementRepository.saveAndFlush(
-                new Measurement(userRepository.getReferenceById(user.id()), value));
+                new Measurement(userRepository.getReferenceById(user.id()), value, baseline));
         log.info("[MEASURE] Misura salvata: {} mV per {} (richiesta {})", value, user.fullName(), result.requestId());
         events.publishEvent(new MeasurementCompletedEvent(result.requestId(), user, value, saved.getMeasuredAt()));
     }

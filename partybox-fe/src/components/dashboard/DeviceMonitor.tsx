@@ -4,11 +4,12 @@ import { useCountdown, useElapsed } from '../../hooks/useCountdown'
 import type { Measuring, SystemStatus } from '../../hooks/useLiveFeed'
 import { clock } from './format'
 
-type Led = { color: 'green' | 'blue' | 'yellow' | 'red' | 'off'; label: string }
+type Led = { color: 'green' | 'blue' | 'yellow' | 'red' | 'purple' | 'off'; label: string }
 
 /**
  * Stato in tempo reale dei due Arduino: presenza (MQTT Last Will, PROJECT_SPECS §4.3), stato che il
- * backend gli comanda e colore teorico del LED (stesse regole dei simulatori in partybox-sim).
+ * backend gli comanda e colore teorico del LED (PROJECT_SPECS §4.5: il LED respira sempre nel colore
+ * dello stato; stesse regole dei simulatori in partybox-sim).
  */
 export function DeviceMonitor(props: {
   devices: Devices | null
@@ -27,19 +28,22 @@ export function DeviceMonitor(props: {
   const nfcState: [string, Led] = !status
     ? ['—', { color: 'off', label: 'sconosciuto' }]
     : status.state === 'SIGNUP'
-      ? [`Registrazione card${signupLeft != null ? ` · ${signupLeft}s` : ''}`, { color: 'blue', label: 'blu lampeggiante' }]
+      ? [`Registrazione card${signupLeft != null ? ` · ${signupLeft}s` : ''}`, { color: 'blue', label: 'blu' }]
       : status.state === 'MEASURING'
-        ? ['Occupato (misura in corso)', { color: 'yellow', label: 'giallo fisso' }]
-        : ['Pronto per il login', { color: 'green', label: 'verde fisso' }]
+        ? ['Occupato (misura in corso)', { color: 'yellow', label: 'giallo' }]
+        : ['Pronto per il login', { color: 'green', label: 'verde' }]
 
-  const sensorState: [string, Led] = !status
+  // il riscaldamento è uno stato locale di A2 (PROJECT_SPECS §4.4): vale più dello stato comandato
+  const sensorState: [string, Led] = sensor?.ready === false
+    ? ['In riscaldamento: login rifiutati', { color: 'purple', label: 'viola' }]
+    : !status
     ? ['—', { color: 'off', label: 'sconosciuto' }]
     : status.state === 'MEASURING'
       ? [
           `Misura: ${measuring?.name ?? `utente #${status.user_id}`}${measuringFor != null ? ` · ${measuringFor}s` : ''}`,
-          { color: 'blue', label: 'blu fisso' },
+          { color: 'yellow', label: 'giallo, poi blu mentre soffia' },
         ]
-      : ['Pronto', { color: 'green', label: 'verde fisso' }]
+      : ['Pronto', { color: 'green', label: 'verde' }]
 
   return (
     <section className="card" aria-labelledby="devices-title">

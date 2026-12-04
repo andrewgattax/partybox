@@ -53,7 +53,7 @@ export interface WsMeasureResult {
 export interface WsMeasureFailed {
   type: 'measure_failed'
   user_id: number
-  reason: 'timeout' | 'invalid_value' | (string & {})
+  reason: 'timeout' | 'invalid_value' | 'sensor_not_ready' | (string & {})
 }
 
 export interface WsCardUnknown {
@@ -66,12 +66,16 @@ export interface WsUserRegistered {
   user_id: number
   first_name: string
   last_name: string
+  /** UID della card NFC associata, esadecimale maiuscolo (es. 04A1B2C3). */
+  card_uid: string
   registered_at: string
 }
 
 /** Presenza di un Arduino (§4.3). `since` null = mai visto dal BE. */
 export interface DevicePresence {
   online: boolean
+  /** Solo l'etilometro: false durante il riscaldamento; assente se non dichiarato. */
+  ready?: boolean
   since: string | null
 }
 
@@ -106,6 +110,7 @@ export interface UserSummary {
   user_id: number
   first_name: string
   last_name: string
+  card_uid: string
   registered_at: string
   measurements_count: number
   /** Assenti se l'utente non ha misure. */
@@ -119,6 +124,7 @@ export interface Registration {
   user_id: number
   first_name: string
   last_name: string
+  card_uid: string
   registered_at: string
 }
 

@@ -115,7 +115,7 @@ class MqttIntegrationTests {
             assertThat(msg).isNotNull();
             assertThat(msg.isRetained()).isTrue();
             assertThat(new String(msg.getPayload(), StandardCharsets.UTF_8))
-                    .isEqualTo("{\"state\":\"SIGNUP\",\"request_id\":\"" + requestId + "\",\"expires_in_s\":30}");
+                    .isEqualTo("{\"state\":\"SIGNUP\",\"request_id\":\"" + requestId + "\",\"expires_in_s\":30,\"name\":\"Mario Rossi\"}");
         } finally {
             device.publish(topic, new byte[0], 1, true); // cancella il retained di test
         }

@@ -83,7 +83,7 @@ class WebSocketIntegrationTests {
 
         measurementService.onCardScanned(uid);
         UUID requestId = stateService.current().requestId();
-        measurementService.onMeasureResult(new MeasureResultMessage(mario.id(), requestId, 1234));
+        measurementService.onMeasureResult(new MeasureResultMessage(mario.id(), requestId, 1234, null));
 
         for (Client client : List.of(first, second)) {
             Map<?, ?> result = client.nextOfType("measure_result");
@@ -110,7 +110,7 @@ class WebSocketIntegrationTests {
 
         measurementService.onCardScanned(uid);
         UUID requestId = stateService.current().requestId();
-        measurementService.onMeasureResult(new MeasureResultMessage(mario.id(), requestId, 900));
+        measurementService.onMeasureResult(new MeasureResultMessage(mario.id(), requestId, 900, null));
 
         List<String> types = new ArrayList<>();
         for (int i = 0; i < 5; i++) {

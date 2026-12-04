@@ -3,6 +3,7 @@ import type { LeaderboardEntry } from '../../api/types'
 import { Confetti } from './Confetti'
 import { mgL } from '../../format'
 import { CountUp } from './CountUp'
+import { playTakeoverSound } from './takeoverSound'
 
 type Stage = 'blackout' | 'headline' | 'suspense' | 'reveal' | 'exit'
 
@@ -31,10 +32,21 @@ const SCRAMBLE = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ#@$%&!?*'
  * Annuncio a tutto schermo del nuovo primo in classifica: blackout, titolo, suspense con il nome
  * che "gira" come una slot machine, rivelazione con valore e coriandoli, poi torna alla classifica.
  */
-export function TopTakeover({ entry, onDone }: { entry: LeaderboardEntry; onDone: () => void }) {
+export function TopTakeover(props: {
+  /** Identifica l'annuncio: l'audio parte una sola volta per id. */
+  id: string
+  entry: LeaderboardEntry
+  onDone: () => void
+}) {
+  const { id, entry, onDone } = props
   const [stage, setStage] = useState<Stage>('blackout')
   const [tagline] = useState(() => TAGLINES[Math.floor(Math.random() * TAGLINES.length)])
   const name = `${entry.first_name} ${entry.last_name}`.toUpperCase()
+
+  // l'audio parte insieme all'animazione (al blackout)
+  useEffect(() => {
+    playTakeoverSound(id)
+  }, [id])
 
   useEffect(() => {
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches

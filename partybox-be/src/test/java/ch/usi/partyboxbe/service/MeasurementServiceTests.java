@@ -56,6 +56,7 @@ class MeasurementServiceTests {
     MeasurementRepository measurementRepository;
     List<Object> events;
     MeasurementService service;
+    DevicePresenceService presenceService;
 
     @BeforeEach
     void setUp() {
@@ -63,8 +64,10 @@ class MeasurementServiceTests {
         userService = mock(UserService.class);
         userRepository = mock(UserRepository.class);
         measurementRepository = mock(MeasurementRepository.class);
+        presenceService = mock(DevicePresenceService.class);
         events = new ArrayList<>();
-        service = new MeasurementService(stateService, userService, userRepository, measurementRepository, events::add);
+        service = new MeasurementService(
+                stateService, userService, userRepository, measurementRepository, presenceService, events::add);
     }
 
     @Nested
@@ -89,6 +92,19 @@ class MeasurementServiceTests {
             service.onCardScanned("04 a1 b2 c3");
 
             assertThat(events).containsExactly(new UnknownCardScannedEvent("04A1B2C3"));
+            verify(stateService, never()).beginMeasurement(anyLong(), anyString());
+        }
+
+        @Test
+        void sensorNotReadyRefusesLoginWithoutStartingMeasurement() {
+            when(stateService.current()).thenReturn(SystemState.idle());
+            when(userService.findByCard("04A1B2C3")).thenReturn(Optional.of(MARIO));
+            when(presenceService.sensorNotReady()).thenReturn(true);
+
+            service.onCardScanned("04A1B2C3");
+
+            assertThat(events).containsExactly(
+                    new MeasurementFailedEvent(null, MARIO, MeasurementFailedEvent.Reason.SENSOR_NOT_READY));
             verify(stateService, never()).beginMeasurement(anyLong(), anyString());
         }
 
@@ -139,26 +155,54 @@ class MeasurementServiceTests {
                 return m;
             });
 
-            service.onMeasureResult(new MeasureResultMessage(42L, REQUEST_ID, 1234));
+            service.onMeasureResult(new MeasureResultMessage(42L, REQUEST_ID, 1234, null));
 
             verify(stateService).complete(REQUEST_ID);
             ArgumentCaptor<Measurement> saved = ArgumentCaptor.forClass(Measurement.class);
             verify(measurementRepository).saveAndFlush(saved.capture());
             assertThat(saved.getValue().getValueMv()).isEqualTo(1234);
+            assertThat(saved.getValue().getBaselineMv()).isNull();
             assertThat(saved.getValue().getUser()).isSameAs(marioRef);
             assertThat(events).containsExactly(new MeasurementCompletedEvent(REQUEST_ID, MARIO, 1234, NOW));
         }
 
+        @ParameterizedTest
+        @ValueSource(ints = {0, 210, 3300})
+        void savesBaselineWhenInRange(int baseline) {
+            when(userService.getById(42)).thenReturn(MARIO);
+            when(measurementRepository.saveAndFlush(any(Measurement.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            service.onMeasureResult(new MeasureResultMessage(42L, REQUEST_ID, 1234, baseline));
+
+            ArgumentCaptor<Measurement> saved = ArgumentCaptor.forClass(Measurement.class);
+            verify(measurementRepository).saveAndFlush(saved.capture());
+            assertThat(saved.getValue().getBaselineMv()).isEqualTo(baseline);
+        }
+
+        @ParameterizedTest
+        @ValueSource(ints = {-1, 3301})
+        void dropsBaselineOutOfRangeButKeepsTheMeasurement(int baseline) {
+            when(userService.getById(42)).thenReturn(MARIO);
+            when(measurementRepository.saveAndFlush(any(Measurement.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            service.onMeasureResult(new MeasureResultMessage(42L, REQUEST_ID, 1234, baseline));
+
+            ArgumentCaptor<Measurement> saved = ArgumentCaptor.forClass(Measurement.class);
+            verify(measurementRepository).saveAndFlush(saved.capture());
+            assertThat(saved.getValue().getValueMv()).isEqualTo(1234);
+            assertThat(saved.getValue().getBaselineMv()).isNull();
+        }
+
         @Test
         void wrongRequestIdIsDiscarded() {
-            service.onMeasureResult(new MeasureResultMessage(42L, UUID.randomUUID(), 1234));
+            service.onMeasureResult(new MeasureResultMessage(42L, UUID.randomUUID(), 1234, null));
 
             assertDiscarded();
         }
 
         @Test
         void wrongUserIsDiscarded() {
-            service.onMeasureResult(new MeasureResultMessage(7L, REQUEST_ID, 1234));
+            service.onMeasureResult(new MeasureResultMessage(7L, REQUEST_ID, 1234, null));
 
             assertDiscarded();
         }
@@ -167,7 +211,7 @@ class MeasurementServiceTests {
         void resultWhileIdleIsDiscarded() {
             when(stateService.current()).thenReturn(SystemState.idle());
 
-            service.onMeasureResult(new MeasureResultMessage(42L, REQUEST_ID, 1234));
+            service.onMeasureResult(new MeasureResultMessage(42L, REQUEST_ID, 1234, null));
 
             assertDiscarded();
         }
@@ -176,7 +220,7 @@ class MeasurementServiceTests {
         void resultRacingTheTimeoutIsDiscarded() {
             doThrow(new StaleRequestException(REQUEST_ID)).when(stateService).complete(REQUEST_ID);
 
-            service.onMeasureResult(new MeasureResultMessage(42L, REQUEST_ID, 1234));
+            service.onMeasureResult(new MeasureResultMessage(42L, REQUEST_ID, 1234, null));
 
             verify(measurementRepository, never()).saveAndFlush(any());
             assertThat(events).isEmpty();
@@ -187,7 +231,7 @@ class MeasurementServiceTests {
         void outOfRangeValueClosesTheMeasurementAsFailed(int value) {
             when(userService.getById(42)).thenReturn(MARIO);
 
-            service.onMeasureResult(new MeasureResultMessage(42L, REQUEST_ID, value));
+            service.onMeasureResult(new MeasureResultMessage(42L, REQUEST_ID, value, null));
 
             verify(stateService).complete(REQUEST_ID);
             verify(measurementRepository, never()).saveAndFlush(any());
@@ -201,7 +245,7 @@ class MeasurementServiceTests {
             when(userService.getById(42)).thenReturn(MARIO);
             when(measurementRepository.saveAndFlush(any(Measurement.class))).thenAnswer(inv -> inv.getArgument(0));
 
-            service.onMeasureResult(new MeasureResultMessage(42L, REQUEST_ID, value));
+            service.onMeasureResult(new MeasureResultMessage(42L, REQUEST_ID, value, null));
 
             verify(measurementRepository).saveAndFlush(any());
         }

@@ -3,6 +3,7 @@ package ch.usi.partyboxbe.mqtt.outbound;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import ch.usi.partyboxbe.dto.UserDto;
 import ch.usi.partyboxbe.dto.mqtt.MeasureRequestMessage;
@@ -13,7 +14,9 @@ import ch.usi.partyboxbe.event.MeasurementStartedEvent;
 import ch.usi.partyboxbe.event.ScanRejectedEvent;
 import ch.usi.partyboxbe.event.UnknownCardScannedEvent;
 import ch.usi.partyboxbe.model.Phase;
+import ch.usi.partyboxbe.service.LeaderboardService;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -25,6 +28,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class MeasurementDeviceListenerTests {
 
     @Mock DevicePublisher publisher;
+    @Mock LeaderboardService leaderboardService;
     @InjectMocks MeasurementDeviceListener listener;
 
     @Test
@@ -39,23 +43,39 @@ class MeasurementDeviceListenerTests {
     }
 
     @Test
-    void completedGivesMeasuredWithNameAndMgL() {
+    void completedGivesMeasuredWithNameMgLAndRank() {
+        when(leaderboardService.rankOf(42)).thenReturn(Optional.of(3));
         // 1235 mV → (1235 − 200) / 1500 = 0.69 mg/l
         listener.onMeasurementCompleted(new MeasurementCompletedEvent(
                 UUID.randomUUID(), new UserDto(42, "Mario", "Rossi", Instant.now()), 1235, Instant.now()));
 
-        verify(publisher).publishNfcFeedback(NfcFeedbackMessage.measured("Mario Rossi", 0.69));
+        verify(publisher).publishNfcFeedback(NfcFeedbackMessage.measured("Mario Rossi", 0.69, 3));
+    }
+
+    @Test
+    void completedWithoutRankStillGivesMeasured() {
+        when(leaderboardService.rankOf(42)).thenReturn(Optional.empty());
+        listener.onMeasurementCompleted(new MeasurementCompletedEvent(
+                UUID.randomUUID(), new UserDto(42, "Mario", "Rossi", Instant.now()), 1235, Instant.now()));
+
+        verify(publisher).publishNfcFeedback(NfcFeedbackMessage.measured("Mario Rossi", 0.69, null));
     }
 
     @Test
     void failedMeasurementGivesMeasureFailedError() {
-        for (MeasurementFailedEvent.Reason reason : MeasurementFailedEvent.Reason.values()) {
-            listener.onMeasurementFailed(new MeasurementFailedEvent(
-                    UUID.randomUUID(), new UserDto(42, "Mario", "Rossi", Instant.now()), reason));
-        }
+        UserDto mario = new UserDto(42, "Mario", "Rossi", Instant.now());
+        listener.onMeasurementFailed(new MeasurementFailedEvent(UUID.randomUUID(), mario, MeasurementFailedEvent.Reason.TIMEOUT));
+        listener.onMeasurementFailed(new MeasurementFailedEvent(UUID.randomUUID(), mario, MeasurementFailedEvent.Reason.INVALID_VALUE));
 
-        verify(publisher, times(MeasurementFailedEvent.Reason.values().length))
-                .publishNfcFeedback(NfcFeedbackMessage.error(NfcFeedbackMessage.Reason.MEASURE_FAILED));
+        verify(publisher, times(2)).publishNfcFeedback(NfcFeedbackMessage.error(NfcFeedbackMessage.Reason.MEASURE_FAILED));
+    }
+
+    @Test
+    void sensorNotReadyGivesSpecificError() {
+        listener.onMeasurementFailed(new MeasurementFailedEvent(
+                null, new UserDto(42, "Mario", "Rossi", Instant.now()), MeasurementFailedEvent.Reason.SENSOR_NOT_READY));
+
+        verify(publisher).publishNfcFeedback(NfcFeedbackMessage.error(NfcFeedbackMessage.Reason.SENSOR_NOT_READY));
     }
 
     @Test

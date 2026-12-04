@@ -75,7 +75,15 @@ export function UsersTab({ feed }: { feed: LiveFeed }) {
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!users || !q) return users
-    return users.filter((u) => `${u.first_name} ${u.last_name}`.toLowerCase().includes(q) || String(u.user_id) === q)
+    // ricerca per card solo con un pezzo di UID (esadecimale, separatori ammessi, almeno 4 cifre)
+    const hex = q.replace(/[\s:-]/g, '')
+    const byCard = hex.length >= 4 && /^[0-9a-f]+$/.test(hex)
+    return users.filter(
+      (u) =>
+        `${u.first_name} ${u.last_name}`.toLowerCase().includes(q) ||
+        (byCard && u.card_uid.toLowerCase().includes(hex)) ||
+        String(u.user_id) === q,
+    )
   }, [users, query])
 
   return (
@@ -86,7 +94,7 @@ export function UsersTab({ feed }: { feed: LiveFeed }) {
           <input
             className="users__search"
             type="search"
-            placeholder="Cerca per nome o #id"
+            placeholder="Cerca per nome, card o #id"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             aria-label="Cerca utente"
@@ -113,6 +121,7 @@ export function UsersTab({ feed }: { feed: LiveFeed }) {
               <tr>
                 <th>#</th>
                 <th>Nome</th>
+                <th>Card NFC</th>
                 <th>Registrato</th>
                 <th className="num">Misure</th>
                 <th className="num">Migliore</th>
@@ -136,6 +145,9 @@ export function UsersTab({ feed }: { feed: LiveFeed }) {
                     <td className="utable__id">{u.user_id}</td>
                     <td className="utable__name">
                       {u.first_name} {u.last_name}
+                    </td>
+                    <td>
+                      <span className="uid">{u.card_uid}</span>
                     </td>
                     <td className="utable__muted">{clock(u.registered_at)}</td>
                     <td className="num">{u.measurements_count}</td>
@@ -223,7 +235,7 @@ function EditRow(props: { user: UserSummary; onCancel: () => void; onSave: (firs
   return (
     <tr className="utable__editing">
       <td className="utable__id">{props.user.user_id}</td>
-      <td colSpan={4}>
+      <td colSpan={5}>
         <form id={`edit-${props.user.user_id}`} className="utable__form" onSubmit={(e) => void submit(e)}>
           <input value={first} onChange={(e) => setFirst(e.target.value)} aria-label="Nome" autoFocus />
           <input value={last} onChange={(e) => setLast(e.target.value)} aria-label="Cognome" />

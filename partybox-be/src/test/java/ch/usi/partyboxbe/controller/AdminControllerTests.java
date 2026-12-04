@@ -36,12 +36,13 @@ class AdminControllerTests {
     @Test
     void listOmitsBestWhenUserHasNoMeasurements() throws Exception {
         when(adminService.listUsers()).thenReturn(List.of(
-                new UserSummaryDto(1, "Mario", "Rossi", NOW, 2, 0.69, 32),
-                new UserSummaryDto(2, "Luigi", "Verdi", NOW, 0, null, null)));
+                new UserSummaryDto(1, "Mario", "Rossi", "04A1B2C3", NOW, 2, 0.69, 32),
+                new UserSummaryDto(2, "Luigi", "Verdi", "04A1B2C4", NOW, 0, null, null)));
 
         mvc.perform(get("/api/users"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].user_id").value(1))
+                .andExpect(jsonPath("$[0].card_uid").value("04A1B2C3"))
                 .andExpect(jsonPath("$[0].best_mg_l").value(0.69))
                 .andExpect(jsonPath("$[0].measurements_count").value(2))
                 .andExpect(jsonPath("$[1].best_mg_l").doesNotExist())
@@ -50,7 +51,7 @@ class AdminControllerTests {
 
     @Test
     void patchUpdatesName() throws Exception {
-        when(adminService.updateUser(1, "Marco", "Bianchi")).thenReturn(new RegistrationDto(1, "Marco", "Bianchi", NOW));
+        when(adminService.updateUser(1, "Marco", "Bianchi")).thenReturn(new RegistrationDto(1, "Marco", "Bianchi", "04A1B2C3", NOW));
 
         mvc.perform(patch("/api/users/1").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"first_name\": \"Marco\", \"last_name\": \"Bianchi\"}"))

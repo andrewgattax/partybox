@@ -1,0 +1,7 @@
+{
+  "name": "StatusLed",
+  "version": "0.1.0",
+  "description": "LED RGB di stato in PWM con lampeggio su thread (Portenta H7, mbed)",
+  "frameworks": "arduino",
+  "platforms": "ststm32"
+}

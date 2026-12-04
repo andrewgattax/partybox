@@ -1,0 +1,8 @@
+{
+  "name": "LedConsole",
+  "version": "0.1.0",
+  "description": "Comandi da seriale per provare a mano uno StatusLed (test e debug)",
+  "frameworks": "arduino",
+  "platforms": "ststm32",
+  "dependencies": [{ "name": "StatusLed" }]
+}

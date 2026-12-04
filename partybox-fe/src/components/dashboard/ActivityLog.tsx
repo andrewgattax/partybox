@@ -18,6 +18,9 @@ export function RegistrationsLog({ items }: { items: Registration[] }) {
               <span className="log__main">
                 {r.first_name} {r.last_name}
               </span>
+              <span className="uid" title="UID della card NFC">
+                {r.card_uid}
+              </span>
               <span className="log__meta">#{r.user_id}</span>
             </li>
           ))}

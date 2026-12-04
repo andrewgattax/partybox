@@ -64,13 +64,17 @@ class WsMessageTests {
 
     @Test
     void userRegisteredAndDevices() {
-        assertThat(writer.writeValueAsString(WsUserRegistered.from(new UserDto(43, "Luigi", "Verdi", NOW))))
+        assertThat(writer.writeValueAsString(WsUserRegistered.from(new UserDto(43, "Luigi", "Verdi", NOW), "04A1B2C3")))
                 .isEqualTo("{\"type\":\"user_registered\",\"user_id\":43,\"first_name\":\"Luigi\","
-                        + "\"last_name\":\"Verdi\",\"registered_at\":\"2026-12-03T20:00:00Z\"}");
-        var devices = new DevicesDto(new DevicePresenceDto(true, NOW), DevicePresenceDto.unknown());
+                        + "\"last_name\":\"Verdi\",\"card_uid\":\"04A1B2C3\",\"registered_at\":\"2026-12-03T20:00:00Z\"}");
+        var devices = new DevicesDto(new DevicePresenceDto(true, null, NOW), DevicePresenceDto.unknown());
         assertThat(writer.writeValueAsString(WsDevices.from(devices)))
                 .isEqualTo("{\"type\":\"devices\",\"nfc\":{\"online\":true,\"since\":\"2026-12-03T20:00:00Z\"},"
                         + "\"sensor\":{\"online\":false,\"since\":null}}");
+
+        var warming = new DevicesDto(DevicePresenceDto.unknown(), new DevicePresenceDto(true, false, NOW));
+        assertThat(writer.writeValueAsString(WsDevices.from(warming)))
+                .endsWith("\"sensor\":{\"online\":true,\"ready\":false,\"since\":\"2026-12-03T20:00:00Z\"}}");
     }
 
     @Test

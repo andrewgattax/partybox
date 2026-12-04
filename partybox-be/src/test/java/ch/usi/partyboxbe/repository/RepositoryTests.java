@@ -110,6 +110,7 @@ class RepositoryTests {
         var byId = users.findSummaries().stream()
                 .collect(java.util.stream.Collectors.toMap(UserSummaryRow::userId, r -> r));
 
+        assertThat(byId.get(with.getId()).cardUid()).isEqualTo("AA0000000030");
         assertThat(byId.get(with.getId()).measurementsCount()).isEqualTo(2L);
         assertThat(byId.get(with.getId()).bestValueMv()).isEqualTo(900);
         assertThat(byId.get(without.getId()).measurementsCount()).isZero();

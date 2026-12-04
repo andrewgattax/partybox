@@ -1,0 +1,8 @@
+{
+  "name": "NfcReader",
+  "version": "0.1.0",
+  "description": "Lettore NFC PN532 in I2C per A1: init, polling, UID, debounce (solo nfcscanner)",
+  "frameworks": "arduino",
+  "platforms": "ststm32",
+  "dependencies": [{ "name": "Adafruit PN532" }]
+}

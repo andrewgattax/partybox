@@ -57,7 +57,7 @@ class MqttInboundDispatcherTests {
         dispatcher.dispatch(RESULT, """
                 {"user_id": 42, "request_id": "%s", "value_mv": 1234, "firmware": "1.0"}""".formatted(requestId));
 
-        assertThat(resultHandler.received).containsExactly(new MeasureResultMessage(42L, requestId, 1234));
+        assertThat(resultHandler.received).containsExactly(new MeasureResultMessage(42L, requestId, 1234, null));
     }
 
     @ParameterizedTest(name = "scartato: {0}")

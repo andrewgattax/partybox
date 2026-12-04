@@ -73,7 +73,7 @@ public class WebSocketEventListener {
     /** Dopo il commit della registrazione (fallback se pubblicato fuori transazione). */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onUserRegistered(SignupCompletedEvent event) {
-        registry.broadcast(WsUserRegistered.from(event.user()));
+        registry.broadcast(WsUserRegistered.from(event.user(), event.cardUid()));
     }
 
     /** Modifica dalla dashboard, dopo il commit: classifica aggiornata e invito a ricaricare liste e log. */

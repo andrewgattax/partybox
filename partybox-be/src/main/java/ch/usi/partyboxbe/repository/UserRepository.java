@@ -16,9 +16,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
     /** Tutti gli utenti con numero di misure e valore migliore, più recenti prima. */
     @Query("""
             select new ch.usi.partyboxbe.repository.UserSummaryRow(
-                u.id, u.firstName, u.lastName, u.createdAt, count(m), max(m.valueMv))
+                u.id, u.firstName, u.lastName, u.cardUid, u.createdAt, count(m), max(m.valueMv))
             from User u left join Measurement m on m.user = u
-            group by u.id, u.firstName, u.lastName, u.createdAt
+            group by u.id, u.firstName, u.lastName, u.cardUid, u.createdAt
             order by u.createdAt desc, u.id desc
             """)
     List<UserSummaryRow> findSummaries();

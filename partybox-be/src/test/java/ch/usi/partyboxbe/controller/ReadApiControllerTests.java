@@ -42,7 +42,7 @@ class ReadApiControllerTests {
 
     @Test
     void devicesInSnakeCase() throws Exception {
-        when(presenceService.snapshot()).thenReturn(new DevicesDto(new DevicePresenceDto(true, NOW), DevicePresenceDto.unknown()));
+        when(presenceService.snapshot()).thenReturn(new DevicesDto(new DevicePresenceDto(true, null, NOW), DevicePresenceDto.unknown()));
 
         mvc.perform(get("/api/devices"))
                 .andExpect(status().isOk())
@@ -54,12 +54,13 @@ class ReadApiControllerTests {
     @Test
     void activityUsesDefaultAndValidatedLimit() throws Exception {
         when(activityService.recent(20)).thenReturn(new ActivityDto(
-                List.of(new RegistrationDto(43, "Luigi", "Verdi", NOW)),
+                List.of(new RegistrationDto(43, "Luigi", "Verdi", "04A1B2C3", NOW)),
                 List.of(new MeasurementLogDto(7, 43, "Luigi", "Verdi", 1500, 0.87, 41, NOW))));
 
         mvc.perform(get("/api/activity"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.registrations[0].registered_at").value("2026-12-03T20:00:00Z"))
+                .andExpect(jsonPath("$.registrations[0].card_uid").value("04A1B2C3"))
                 .andExpect(jsonPath("$.measurements[0].measurement_id").value(7))
                 .andExpect(jsonPath("$.measurements[0].value_mv").value(1500))
                 .andExpect(jsonPath("$.measurements[0].mg_l").value(0.87))

@@ -27,6 +27,6 @@ public class NfcOnlineHandler implements InboundMessageHandler<DeviceOnlineMessa
 
     @Override
     public void handle(DeviceOnlineMessage message) {
-        presenceService.update(Device.NFC, message.online());
+        presenceService.update(Device.NFC, message.online(), null);
     }
 }

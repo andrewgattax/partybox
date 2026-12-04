@@ -23,6 +23,7 @@ const led = new Led(log);
 let status = null;
 let connected = false;
 let countdown = null;
+let signupLeft = 0;
 /** Nome dell'ultimo signup, per la schermata "annullata" (lo status IDLE non ce l'ha più). */
 let signupName = null;
 const knownCards = new Set([opts.card]);
@@ -32,17 +33,17 @@ function display(code, ...lines) {
   log.info(`OLED ${bold(code.padEnd(14))} │ ${lines.filter(Boolean).join(' │ ')}`);
 }
 
-// ---- LED: segnale di base dallo stato (PROJECT_SPECS §4.5) ----
-// disconnesso → ROSSO veloce · attesa status → GIALLO lento · IDLE → VERDE fisso
-// SIGNUP → BLU lento · BUSY → GIALLO fisso
+// ---- LED: colore dello stato (PROJECT_SPECS §4.5) ----
+// broker non raggiungibile → ARANCIONE · attesa status → CIANO · IDLE → VERDE
+// SIGNUP → BLU · BUSY → GIALLO
 function refreshLed() {
-  if (!connected) return led.set('red', 'fast', 'nessuna connessione al broker');
-  if (!status) return led.set('yellow', 'slow', 'connesso, in attesa dello status dal backend');
+  if (!connected) return led.set('orange', 'nessuna connessione al broker');
+  if (!status) return led.set('cyan', 'connesso, in attesa dello status dal backend');
   switch (status.state) {
-    case 'IDLE': return led.set('green', 'steady', 'pronto: avvicina la card per misurare');
-    case 'SIGNUP': return led.set('blue', 'slow', 'REGISTRAZIONE: avvicina la card da associare');
-    case 'BUSY': return led.set('yellow', 'steady', 'misura in corso, attendere');
-    default: return led.set('red', 'fast', `stato sconosciuto ${status.state}`);
+    case 'IDLE': return led.set('green', 'pronto: avvicina la card per misurare');
+    case 'SIGNUP': return led.set('blue', 'REGISTRAZIONE: avvicina la card da associare');
+    case 'BUSY': return led.set('yellow', 'misura in corso, attendere');
+    default: return led.set('red', `stato sconosciuto ${status.state}`);
   }
 }
 
@@ -51,7 +52,11 @@ function onStatus(next) {
   const changed = prev !== next.state || status?.request_id !== next.request_id;
   status = next;
   if (!changed) {
-    // il BE ripubblica lo status (retained) a ogni transizione: stesso stato, niente da fare
+    // il BE ripubblica lo status SIGNUP ogni 5 s con i secondi rimasti: si corregge il countdown
+    if (next.state === 'SIGNUP' && typeof next.expires_in_s === 'number' && next.expires_in_s !== signupLeft) {
+      signupLeft = next.expires_in_s;
+      log.info(`Countdown corretto dal backend: ${signupLeft} s`);
+    }
     refreshLed();
     return;
   }
@@ -60,12 +65,12 @@ function onStatus(next) {
   log.info(`Stato ${bold(prev)} → ${bold(next.state)}${next.request_id ? ` (richiesta ${next.request_id})` : ''}`);
   if (next.state === 'SIGNUP') {
     signupName = next.name ?? null;
-    let left = next.expires_in_s ?? 0;
-    display('S-SIGNUP', 'REGISTRAZIONE', signupName, 'Avvicina la card', `${left} s`);
+    signupLeft = next.expires_in_s ?? 0;
+    display('S-SIGNUP', 'REGISTRAZIONE', signupName, 'Avvicina la card', `${signupLeft} s`);
     countdown = setInterval(() => {
-      left -= 5;
-      if (left > 0) display('S-SIGNUP', 'REGISTRAZIONE', signupName, `${left} s`);
-      else clearInterval(countdown);
+      signupLeft = Math.max(0, signupLeft - 5);
+      display('S-SIGNUP', 'REGISTRAZIONE', signupName, `${signupLeft} s`);
+      if (signupLeft === 0) clearInterval(countdown);
     }, 5000);
   } else if (next.state === 'BUSY') {
     display('S-MEASURING', next.name, 'Misura in corso…');
@@ -76,13 +81,14 @@ function onStatus(next) {
 }
 
 // ---- Feedback: esito su LED e display (NFC_SPECS §6.4) ----
-// OK, REGISTERED, MEASURED → VERDE veloce · ERROR → ROSSO fisso · BUSY → ARANCIONE veloce
-// CANCELLED → nessun esito sul LED (torna al segnale di IDLE)
+// 3 lampi: OK, REGISTERED, MEASURED → VERDE · ERROR → ROSSO · BUSY → ARANCIONE
+// CANCELLED → nessun esito sul LED (torna al colore di IDLE)
 const ERRORS = {
   card_unknown: ['S-UNKNOWN', 'Card non registrata', 'Registrati in cassa'],
   already_registered: ['S-ALREADY', 'Card già registrata'],
   expired: ['S-EXPIRED', 'Tempo scaduto', 'Registrazione annullata'],
   measure_failed: ['S-MEASURE-FAIL', 'Misura non riuscita', 'Riprova'],
+  sensor_not_ready: ['S-NOT-READY', 'Sensore in riscaldamento', 'Riprova tra poco'],
   error: ['S-SERVER-ERR', 'Errore del server'],
 };
 
@@ -90,29 +96,29 @@ function onFeedback(fb) {
   switch (fb.result) {
     case 'OK':
       display('S-MEASURING', fb.name, 'Misura in corso…');
-      led.flash('green', 'fast', `login OK — ${fb.name ?? ''}`);
+      led.blink('green', `login OK — ${fb.name ?? ''}`);
       break;
     case 'REGISTERED':
       display('S-REGISTERED', 'REGISTRATO!', fb.name);
-      led.flash('green', 'fast', `card registrata — ${fb.name ?? ''}`);
+      led.blink('green', `card registrata — ${fb.name ?? ''}`);
       break;
     case 'CANCELLED':
       display('S-CANCELLED', 'Registrazione annullata', signupName);
       log.info('Signup annullato: nessun esito sul LED');
       break;
     case 'MEASURED':
-      display('S-RESULT', fb.name, `${Number(fb.mg_l).toFixed(2)} mg/l`);
-      led.flash('green', 'fast', `misura completata — ${fb.mg_l} mg/l`);
+      display('S-RESULT', fb.name, `${Number(fb.mg_l).toFixed(2)} mg/l`, fb.rank ? `#${fb.rank} in classifica` : null);
+      led.blink('green', `misura completata — ${fb.mg_l} mg/l`);
       break;
     case 'ERROR': {
       const [code, ...lines] = ERRORS[fb.reason] ?? ERRORS.error;
       display(code, ...lines);
-      led.flash('red', 'steady', `ERRORE — ${fb.reason ?? 'error'}`);
+      led.blink('red', `ERRORE — ${fb.reason ?? 'error'}`);
       break;
     }
     case 'BUSY':
       display('S-BUSY', 'Attendi', 'Misura in corso', status?.name);
-      led.flash('orange', 'fast', 'BUSY — sistema occupato');
+      led.blink('orange', 'BUSY — sistema occupato');
       break;
     default:
       log.warn(`Feedback sconosciuto, ignorato: ${JSON.stringify(fb)}`);
@@ -130,7 +136,7 @@ function scan(uid) {
     // NFC_SPECS §6.3: senza connessione o senza status non si pubblica nulla
     log.warn(connected ? 'Status non ancora ricevuto: card ignorata' : 'Non connesso: card ignorata');
     display('S-OFFLINE', 'Non connesso', 'Card ignorata');
-    led.flash('red', 'steady', 'card ignorata');
+    led.blink('red', 'card ignorata');
     return;
   }
   display('S-READING', 'Card letta…');

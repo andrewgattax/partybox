@@ -36,12 +36,21 @@ public class Measurement {
     @Column(name = "value_mv", nullable = false)
     private int valueMv;
 
+    /** Valore in aria pulita letto da A2 prima della misura (null se non inviato), per la taratura. */
+    @Column(name = "baseline_mv")
+    private Integer baselineMv;
+
     @CreationTimestamp
     @Column(name = "measured_at", nullable = false, updatable = false)
     private Instant measuredAt;
 
     public Measurement(User user, int valueMv) {
+        this(user, valueMv, null);
+    }
+
+    public Measurement(User user, int valueMv, Integer baselineMv) {
         this.user = user;
         this.valueMv = valueMv;
+        this.baselineMv = baselineMv;
     }
 }

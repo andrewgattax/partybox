@@ -22,12 +22,15 @@ public record PartyboxProperties(
         @NotNull @Valid Cors cors) {
 
     /**
-     * Signup: tempo massimo di attesa dello scan della card e intervallo del heartbeat SSE
-     * (serve a scoprire che il client ha chiuso lo stream: Tomcat se ne accorge solo scrivendo).
+     * Signup: tempo massimo di attesa dello scan della card, intervallo del heartbeat SSE
+     * (serve a scoprire che il client ha chiuso lo stream: Tomcat se ne accorge solo scrivendo) e
+     * intervallo con cui si ripubblica lo status {@code SIGNUP} ad A1 con i secondi rimasti (il
+     * retained ha quelli di quando è stato pubblicato: dopo una riconnessione il countdown sarebbe sbagliato).
      */
     public record Signup(
             @NotNull @DurationMin(seconds = 1) Duration timeout,
-            @NotNull @DurationMin(millis = 100) Duration heartbeat) {}
+            @NotNull @DurationMin(millis = 100) Duration heartbeat,
+            @NotNull @DurationMin(millis = 500) Duration statusRefresh) {}
 
     /** Misurazione: tempo massimo di attesa del risultato da A2. */
     public record Measurement(@NotNull @DurationMin(seconds = 1) Duration timeout) {}

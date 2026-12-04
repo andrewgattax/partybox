@@ -12,7 +12,7 @@ leaderboard web.
 
 | # | Componente | Ruolo | Cartella |
 |---|------------|-------|----------|
-| A1 | **Arduino 1 — NFC Reader** | Legge l'UID della card NFC e lo pubblica su MQTT (login o signup); LED di stato pilotati dal BE; display OLED di debug | `partybox-ard/nfcscanner/` *(scheletro, da implementare)* |
+| A1 | **Arduino 1 — NFC Reader** | Legge l'UID della card NFC e lo pubblica su MQTT (login o signup); LED di stato pilotati dal BE; display OLED di debug | `partybox-ard/nfcscanner/` |
 | A2 | **Arduino 2 — Ethanol sensor** | Su comando MQTT esegue una misura di etanolo e pubblica il risultato; LED di stato | `partybox-ard/ethsensor/` |
 | BE | **Backend** | Login/registrazione card, orchestrazione misure, macchina a stati + eventi di status agli Arduino, classifica, WebSocket verso FE | `partybox-be/` |
 | FE | **Frontend** | `/leaderboard` (TV, classifica live) e `/dashboard` (operatore: signup via SSE, stato Arduino, log) | `partybox-fe/` |
@@ -57,14 +57,18 @@ eventualmente REST). Solo il BE accede al DB.
 2. A1 pubblica l'UID della card su MQTT.
 3. **BE** riceve l'UID, cerca l'utente associato (login).
    - card non registrata → nessuna misura, BE notifica il FE (es. "card sconosciuta").
+   - sensore non pronto (A2 dichiarato offline, o presenza con `ready: false`) → nessuna misura,
+     feedback `ERROR` `sensor_not_ready` ad A1 e `measure_failed` (`sensor_not_ready`) al FE.
+     Se il BE non ha mai ricevuto la presenza di A2 (firmware che non la pubblica) la misura parte.
 4. BE passa a `MEASURING`: status `BUSY` ad A1, status `MEASURING` ad A2,
    feedback `OK` (con nome) ad A1. Poi pubblica il comando di misura con l'`user_id`.
-5. **A2** riceve il comando ed esegue la misura (non bloccante, ~3 s, valore max).
-6. A2 pubblica la misura completata con `user_id`.
+5. **A2** riceve il comando, fa un conto alla rovescia di 3 s, poi misura il soffio (non
+   bloccante, al massimo 8 s, valore max) e legge la linea di base in aria pulita (ETH_SPECS).
+6. A2 pubblica la misura completata con `user_id` (e `baseline_mv`).
 7. BE salva la misura su DB, ricalcola la leaderboard, riporta A1 e A2 a `IDLE` e manda
-   ad A1 il feedback `MEASURED` 🆕 con nome e mg/l (per il display).
+   ad A1 il feedback `MEASURED` con nome, mg/l e posizione in classifica (`rank`) per il display.
    Se il risultato non arriva entro il timeout misura, il BE torna comunque a
-   `IDLE`, manda `measure_failed` al FE e il feedback `ERROR` `measure_failed` 🆕 ad A1.
+   `IDLE`, manda `measure_failed` al FE e il feedback `ERROR` `measure_failed` ad A1.
 8. BE invia la leaderboard aggiornata via WebSocket.
 9. **FE** aggiorna la leaderboard.
 
@@ -77,13 +81,13 @@ eventualmente REST). Solo il BE accede al DB.
    Altrimenti crea una richiesta di signup pendente (`request_id`, scadenza),
    risponde `200` con `Content-Type: text/event-stream` e manda subito l'evento
    `waiting`.
-3. Il BE pubblica lo status `SIGNUP` ad A1 (con il `request_id` e 🆕 il nome).
+3. Il BE pubblica lo status `SIGNUP` ad A1 (con il `request_id` e il nome).
    A1 accende il LED di registrazione e mostra il nome sul display.
 4. L'utente scansiona la card. Essendo in `SIGNUP`, A1 pubblica l'UID sul topic
    **dedicato** `alcolbox/nfc/signup` (non su `scan`), includendo il `request_id`.
 5. Il BE controlla che il `request_id` corrisponda alla richiesta pendente e non
    scaduta, e che l'UID non sia già registrato. Poi crea l'utente.
-6. Il BE manda un feedback ad A1 (`REGISTERED` 🆕, oggi `OK`, oppure `ERROR`) e riporta lo status a `IDLE`.
+6. Il BE manda un feedback ad A1 (`REGISTERED` oppure `ERROR`) e riporta lo status a `IDLE`.
    Sullo stream SSE manda `done` oppure `failed`, poi chiude lo stream.
 7. **Timeout** (default 30 s, configurabile): se non arriva nessuno scan, il BE
    annulla la richiesta, manda ad A1 il feedback `ERROR` `expired`, lo riporta a `IDLE`,
@@ -91,7 +95,7 @@ eventualmente REST). Solo il BE accede al DB.
    Uno scan che arriva dopo la scadenza viene ignorato.
 8. **Annullamento**: il FE chiama `POST /api/signup/{request_id}/cancel` (bottone
    Annulla; alla chiusura della pagina con `navigator.sendBeacon`). Il BE annulla
-   subito il signup, manda ad A1 il feedback `CANCELLED` 🆕, riporta tutto il sistema a
+   subito il signup, manda ad A1 il feedback `CANCELLED`, riporta tutto il sistema a
    `IDLE` (status ad A1, `status` sul WebSocket) e manda `cancelled` sullo stream, se
    ancora aperto, poi lo chiude.
    Come rete di sicurezza, se il client chiude lo stream senza chiamare cancel il
@@ -110,8 +114,6 @@ Il dettaglio di ogni scheda (eventi, casi limite, display) è in
 [`partybox-ard/nfcscanner/NFC_SPECS.md`](partybox-ard/nfcscanner/NFC_SPECS.md) e
 [`partybox-ard/ethsensor/ETH_SPECS.md`](partybox-ard/ethsensor/ETH_SPECS.md).
 
-> 🆕 = aggiunta al contratto per il display di A1, **non ancora implementata** nel BE né nei
-> simulatori (vedi 5, "Modifiche da implementare").
 
 ### 4.1 Stato globale del BE
 
@@ -129,8 +131,8 @@ BE manda un feedback `BUSY` ad A1.
 | Stato del BE | `nfc/status` (A1) | `sensor/status` (A2) |
 |--------------|-------------------|----------------------|
 | `IDLE` | `IDLE` | `IDLE` |
-| `SIGNUP` | `SIGNUP` (`request_id`, `expires_in_s`, 🆕 `name` di chi si registra) | `IDLE` |
-| `MEASURING` | `BUSY` (🆕 `user_id`, `name` di chi sta soffiando) | `MEASURING` (`user_id`, `name`) |
+| `SIGNUP` | `SIGNUP` (`request_id`, `expires_in_s`, `name` di chi si registra) | `IDLE` |
+| `MEASURING` | `BUSY` (`user_id`, `name` di chi sta soffiando) | `MEASURING` (`user_id`, `name`) |
 
 Gli status sono pubblicati **retained**: un Arduino che si riavvia (o si riconnette) riceve
 subito lo stato corrente. Il BE li ripubblica anche al proprio avvio, sovrascrivendo quelli
@@ -140,7 +142,7 @@ un tempo breve, poi torna a mostrare lo status corrente.
 
 Regola per A1: **ogni esito ha il suo feedback**. A1 non deve dedurre un esito dall'ordine
 in cui arrivano status e feedback (non è garantito): per esempio un signup annullato non è
-"`SIGNUP` → `IDLE` senza feedback", ma il feedback `CANCELLED` 🆕.
+"`SIGNUP` → `IDLE` senza feedback", ma il feedback `CANCELLED`.
 
 ### 4.3 Presenza (online/offline)
 
@@ -149,6 +151,14 @@ Ogni Arduino dichiara se è connesso, così la dashboard sa se è acceso:
    sul proprio topic di presenza: se cade la connessione, è il broker a pubblicarlo.
 2. Appena connesso pubblica `{"online": true}` (retained).
 3. Prima di uno spegnimento ordinato pubblica `{"online": false}` (retained).
+
+A2 aggiunge `ready`: `{"online": true, "ready": false}` durante il riscaldamento del sensore,
+`{"online": true, "ready": true}` quando è pronto. Il BE non avvia misure con A2 dichiarato offline
+o non pronto (3.1), e inoltra `ready` alla dashboard.
+
+Il Last Will parte quando il broker non sente il dispositivo per 1,5 × il suo keep-alive: Arduino
+e simulatori usano un keep-alive di **6 s** (`MQTT_KEEPALIVE_S`), quindi un dispositivo spento o
+scollegato risulta offline entro **~9 s**. Il keep-alive si sceglie lato client (non in Mosquitto).
 
 Il BE tiene lo stato di presenza (con l'istante dell'ultimo cambio) e lo inoltra al FE.
 Essendo retained, il BE lo riceve anche se si avvia dopo gli Arduino.
@@ -169,64 +179,76 @@ status del BE: senza broker lo status ricevuto può essere vecchio.
 | `SIGNUP` | ✓ | | Status `SIGNUP` (countdown da `expires_in_s`) |
 | `BUSY` | ✓ | | Status `BUSY`: misura in corso su A2 |
 | `MEASURING` | | ✓ | Status `MEASURING`: in attesa del comando, l'utente si prepara a soffiare |
-| `SAMPLING` | | ✓ | `measure/request` ricevuto: campionamento in corso (`MEASURE_DURATION_MS`) |
+| `COUNTDOWN` | | ✓ | `measure/request` ricevuto: conto alla rovescia "3, 2, 1, soffia!" (`COUNTDOWN_MS`) |
+| `SAMPLING` | | ✓ | Campionamento del soffio, al massimo `MEASURE_MAX_MS` |
 
 Sopra lo stato locale possono comparire per poco tempo i **segnali di esito** (feedback
 per A1, esito della misura per A2), poi si torna al segnale dello stato.
 
 ### 4.5 Segnali LED (tabella unica)
 
-I segnali sono **logici**: un colore e un pattern. Come si realizzano sull'hardware
-(LED RGB, LED separati, numero di pin) si decide nella sezione "Hardware" di ogni
-`*_SPECS.md`, quando l'hardware è noto. Pattern:
+Ogni Arduino ha un LED RGB, pilotato in PWM dalla libreria condivisa `partybox-ard/lib/StatusLed`
+(pin e hardware nella sezione "Hardware" di ogni `*_SPECS.md`). Il modello è volutamente semplice:
 
-- **fisso**: sempre acceso;
-- **lento**: lampeggio a 1 Hz (500 ms acceso / 500 ms spento);
-- **veloce**: lampeggio a 4 Hz (125 / 125 ms);
-- **esito**: segnale temporaneo di `FEEDBACK_MS` (default 1,5 s), poi torna quello dello stato.
+- il LED **respira sempre**: oscilla dolcemente tra il 100% e il 60% della luminosità del colore
+  (`BREATH_PERIOD_MS`, 2 s). Non esistono pattern fisso/lento/veloce;
+- uno **stato** ha un **colore**, e ogni stato della stessa scheda ha un colore diverso;
+- un **esito** è fatto di **3 lampi** veloci del suo colore (`BLINK_FAST_MS` = 125 ms acceso / 125 ms
+  spento, 750 ms in tutto), poi il LED torna al colore dello stato. Nel firmware:
+  `setColor(coloreStato, coloreEsito)`;
+- un cambio di stato durante i lampi non li interrompe: cambia solo il colore a cui si arriva dopo.
+  Così l'ordine in cui arrivano status e feedback non conta (4.2).
 
-**Stati** (segnale finché si resta nello stato):
+Colori disponibili (enum `LedColor`): ⚪ bianco, 🔴 rosso, 🟠 arancione, 🟡 giallo, 🟢 verde,
+🩵 ciano, 🔵 blu, 🟣 viola.
+
+**Stati** (colore finché si resta nello stato):
 
 | Stato | A1 — NFC | A2 — etanolo |
 |-------|----------|--------------|
-| `BOOT` | ⚪ BIANCO fisso | ⚪ BIANCO fisso |
-| `WIFI_CONNECTING` | 🔴 ROSSO lento | 🔴 ROSSO lento |
-| `MQTT_CONNECTING` | 🔴 ROSSO veloce | 🔴 ROSSO veloce |
-| `WAITING_STATUS` | 🟡 GIALLO lento | 🟡 GIALLO lento |
-| `WARMUP` | — | 🟣 VIOLA lento |
-| `IDLE` | 🟢 VERDE fisso | 🟢 VERDE fisso |
-| `SIGNUP` | 🔵 BLU lento | — |
-| `BUSY` | 🟡 GIALLO fisso | — |
-| `MEASURING` | — | 🔵 BLU fisso |
-| `SAMPLING` | — | 🔵 BLU veloce |
+| `BOOT` | ⚪ bianco | ⚪ bianco |
+| `WIFI_CONNECTING` | 🔴 rosso | 🔴 rosso |
+| `MQTT_CONNECTING` | 🟠 arancione | 🟠 arancione |
+| `WAITING_STATUS` | 🩵 ciano | 🩵 ciano |
+| `WARMUP` | — | 🟣 viola |
+| `IDLE` | 🟢 verde | 🟢 verde |
+| `SIGNUP` | 🔵 blu | — |
+| `BUSY` | 🟡 giallo | — |
+| `MEASURING` | — | 🟡 giallo |
+| `COUNTDOWN` | — | 🟡 giallo, con 3 lampi ⚪ bianchi a ogni secondo ("3, 2, 1") |
+| `SAMPLING` | — | 🔵 blu ("soffia!") |
 
-**Esiti** (temporanei, `FEEDBACK_MS`):
+Giallo = misura in corso, su entrambe le schede. Il blu ha un significato diverso sulle due schede
+(registrazione su A1, "soffia" su A2), ma le due schede sono in punti diversi e non si confondono.
+
+**Esiti** (3 lampi, poi il colore dello stato):
 
 | Esito | A1 — NFC | A2 — etanolo |
 |-------|----------|--------------|
-| Login accettato (`OK`) | 🟢 VERDE veloce | — |
-| Card registrata (`REGISTERED` 🆕) | 🟢 VERDE veloce | — |
-| Misura completata (`MEASURED` 🆕) | 🟢 VERDE veloce | — |
-| Risultato pubblicato | — | 🟢 VERDE veloce |
-| Errore (`ERROR`: card sconosciuta, già registrata, scaduto, misura fallita, server) | 🔴 ROSSO fisso | — |
-| Pubblicazione del risultato fallita | — | 🔴 ROSSO fisso |
-| Sistema occupato (`BUSY`) | 🟠 ARANCIONE veloce | — |
-| Signup annullato (`CANCELLED` 🆕) | nessun esito: torna al segnale di `IDLE` | — |
+| Login accettato (`OK`) | 🟢 verde | — |
+| Card registrata (`REGISTERED`) | 🟢 verde | — |
+| Misura completata (`MEASURED`) | 🟢 verde | — |
+| Risultato pubblicato | — | 🟢 verde |
+| Errore (`ERROR`: card sconosciuta, già registrata, scaduto, misura fallita, sensore non pronto, server) | 🔴 rosso | — |
+| Nessuna risposta dal BE, card avvicinata senza connessione | 🔴 rosso | — |
+| Pubblicazione del risultato fallita | — | 🔴 rosso |
+| Sistema occupato (`BUSY`) | 🟠 arancione | — |
+| Signup annullato (`CANCELLED`) | nessun esito: torna al colore di `IDLE` | — |
 
 Visto da fuori, nelle tre fasi del sistema (a regime, schede connesse):
 
 | Fase del BE | A1 | A2 |
 |-------------|----|----|
-| `IDLE` | 🟢 fisso | 🟢 fisso |
-| `SIGNUP` | 🔵 lento | 🟢 fisso |
-| `MEASURING` | 🟡 fisso | 🔵 fisso, poi 🔵 veloce durante il campionamento |
+| `IDLE` | 🟢 verde | 🟢 verde |
+| `SIGNUP` | 🔵 blu | 🟢 verde |
+| `MEASURING` | 🟡 giallo | 🟡 giallo, lampi ⚪ nel conto alla rovescia, poi 🔵 blu durante il campionamento |
 
 ### 4.6 Display di A1
 
-A1 ha un piccolo display OLED (modello da definire) per il debug di quello che succede:
+A1 ha un display OLED (Waveshare 1.5", 128×128, SSD1327, in SPI) per il debug di quello che succede:
 registrazione in corso (con nome), signup annullato o scaduto, login con misura in corso,
 misura completata con il valore, errori. Schermate e regole in NFC_SPECS. Per mostrarle A1
-riceve dal BE i dati marcati 🆕 in 4.2 e in 5.
+riceve dal BE i nomi negli status (4.2) e gli esiti nei feedback (5).
 
 ## 5. Contratto MQTT
 
@@ -236,23 +258,23 @@ Payload in JSON. Prefisso topic `alcolbox/`.
 |-------|-----------|----------|---------|
 | `alcolbox/nfc/scan` | A1 → BE | no | `{"uid": "04A1B2C3D4"}` |
 | `alcolbox/nfc/signup` | A1 → BE | no | `{"uid": "04A1B2C3D4", "request_id": "uuid"}` |
-| `alcolbox/nfc/status` | BE → A1 | **sì** | `{"state": "IDLE"}` · `{"state": "SIGNUP", "request_id": "uuid", "expires_in_s": 30, "name": "Mario Rossi"🆕}` · `{"state": "BUSY", "user_id": 42🆕, "name": "Mario Rossi"🆕}` |
+| `alcolbox/nfc/status` | BE → A1 | **sì** | `{"state": "IDLE"}` · `{"state": "SIGNUP", "request_id": "uuid", "expires_in_s": 30, "name": "Mario Rossi"}` (ripubblicato ogni 5 s con i secondi rimasti) · `{"state": "BUSY", "user_id": 42, "name": "Mario Rossi"}` |
 | `alcolbox/nfc/feedback` | BE → A1 | no | Un esito, vedi la tabella sotto |
 | `alcolbox/measure/request` | BE → A2 | no | `{"user_id": 42, "request_id": "uuid"}` |
-| `alcolbox/measure/result` | A2 → BE | no | `{"user_id": 42, "request_id": "uuid", "value_mv": 1234}` |
+| `alcolbox/measure/result` | A2 → BE | no | `{"user_id": 42, "request_id": "uuid", "value_mv": 1234, "baseline_mv": 210}` (`baseline_mv` facoltativo) |
 | `alcolbox/sensor/status` | BE → A2 | **sì** | `{"state": "IDLE"}` · `{"state": "MEASURING", "user_id": 42, "name": "Mario Rossi"}` |
 | `alcolbox/nfc/online` | A1 → BE | **sì** | `{"online": true}` · Last Will `{"online": false}` (vedi 4.3) |
-| `alcolbox/sensor/online` | A2 → BE | **sì** | `{"online": true}` · Last Will `{"online": false}` (vedi 4.3) |
+| `alcolbox/sensor/online` | A2 → BE | **sì** | `{"online": true, "ready": true}` · Last Will `{"online": false}` (vedi 4.3) |
 
 Esiti su `alcolbox/nfc/feedback` (il campo `result` dice quale; gli altri campi ci sono solo dove indicato):
 
 | `result` | Quando | Altri campi |
 |----------|--------|-------------|
 | `OK` | Login accettato: parte la misura | `name` |
-| `REGISTERED` 🆕 | Signup completato: card associata all'utente (oggi il BE manda `OK`) | `name` |
-| `CANCELLED` 🆕 | Signup annullato dalla dashboard (oggi il BE non manda nulla) | — |
-| `MEASURED` 🆕 | Misura salvata | `name`, `mg_l` (2 decimali); [proposal] `rank` (posizione in classifica) |
-| `ERROR` | Esito negativo | `reason`: `card_unknown` (login con card non registrata) · `already_registered` (signup con card già usata) · `expired` (signup scaduto) · `measure_failed` 🆕 (nessun risultato valido entro il timeout) · `error` (errore lato server) |
+| `REGISTERED` | Signup completato: card associata all'utente | `name` |
+| `CANCELLED` | Signup annullato (bottone Annulla della dashboard, o stream chiuso) | — |
+| `MEASURED` | Misura salvata | `name`, `mg_l` (2 decimali), `rank` (posizione in classifica) |
+| `ERROR` | Esito negativo | `reason`: `card_unknown` (login con card non registrata) · `already_registered` (signup con card già usata) · `expired` (signup scaduto) · `measure_failed` (nessun risultato valido entro il timeout) · `sensor_not_ready` (login con A2 offline o in riscaldamento) · `error` (errore lato server) |
 | `BUSY` | Scan su `nfc/scan` mentre il sistema non è `IDLE` | — |
 
 Note:
@@ -262,21 +284,19 @@ Note:
 - A2 accetta una sola misura alla volta. Un `request` ricevuto mentre misura
   viene ignorato.
 - `request_id` permette al BE di scartare risultati e scan duplicati o scaduti.
-- Presenza (`*/online`): implementata nei simulatori (`partybox-sim/`), da aggiungere ai firmware.
+- Presenza (`*/online`): implementata nei simulatori (`partybox-sim/`) e nel firmware di A1; da aggiungere ad A2.
 - Topic e parametri di connessione dei firmware stanno in `<progetto>/include/config.h` (vedi 8).
 - **Stato attuale del firmware A2** (`partybox-ard/ethsensor/`): ascolta il topic
   `ethsensor`, accetta il payload testuale `MEASURE` e pubblica
   `Max Value: <mV>` sullo stesso topic. Va migrato al contratto sopra (ETH_SPECS).
 
-**Modifiche da implementare** (🆕, per il display di A1): finché non sono fatte nel BE e
-nei simulatori, il firmware di A1 deve tollerarne l'assenza (campi mancanti → schermata senza
-nome; `OK` dopo un signup trattato come `REGISTERED` se lo stato locale era `SIGNUP`).
-1. `nfc/status` `SIGNUP` con `name`; `BUSY` con `user_id` e `name`.
-2. Feedback `REGISTERED` al posto di `OK` a fine signup.
-3. Feedback `CANCELLED` quando il signup è annullato (`POST /api/signup/{id}/cancel` o stream chiuso).
-4. Feedback `MEASURED` con `name` e `mg_l` dopo il salvataggio della misura.
-5. Feedback `ERROR` `measure_failed` al timeout della misura o con risultato scartato.
-6. [proposal] `rank` in `MEASURED`.
+I nomi negli status e i feedback `REGISTERED`, `CANCELLED`, `MEASURED` e `ERROR measure_failed`
+esistono per il display di A1 (4.6).
+
+Decisi con NFC_SPECS ed ETH_SPECS: `rank` in `MEASURED`; status `SIGNUP` ripubblicato ogni
+`partybox.signup.status-refresh` (5 s) con i secondi rimasti; `ready` nella presenza di A2 (anche nel
+messaggio WS `devices` e in `GET /api/devices`); `baseline_mv` facoltativo in `measure/result`
+(fuori da 0–3300 viene ignorato, la misura resta), salvato in `measurements.baseline_mv`.
 
 ## 5b. API REST BE
 
@@ -290,16 +310,17 @@ Tutti i JSON (REST, SSE, MQTT, WS) sono in `snake_case`. Gli errori REST sono
 | `GET` | `/api/leaderboard` | — | `200` stesso formato del messaggio WS `leaderboard` |
 | `GET` | `/api/status` | — | `200` `{"state": "IDLE" \| "SIGNUP" \| "MEASURING", "user_id"?, "expires_at"?}` |
 | `GET` | `/api/devices` | — | `200` stesso formato del messaggio WS `devices` (senza `type`) |
-| `GET` | `/api/users` | — | `200` `[{"user_id", "first_name", "last_name", "registered_at", "measurements_count", "best_mg_l"?, "best_percent"?}]`, più recenti prima (best assenti se nessuna misura) |
+| `GET` | `/api/users` | — | `200` `[{"user_id", "first_name", "last_name", "card_uid", "registered_at", "measurements_count", "best_mg_l"?, "best_percent"?}]`, più recenti prima (best assenti se nessuna misura) |
 | `PATCH` | `/api/users/{id}` | `{"first_name", "last_name"}` | `200` utente aggiornato · `400` dati non validi · `404` |
 | `DELETE` | `/api/users/{id}` | — | `204` utente e sue misure eliminati · `404` · `409` sistema non `IDLE` |
 | `DELETE` | `/api/users` | — | `204` **tutti** gli utenti e tutte le misure eliminati · `409` sistema non `IDLE` |
 | `DELETE` | `/api/measurements` | — | `204` **tutte** le misure eliminate (gli utenti restano) · `409` sistema non `IDLE` |
 
 Gli endpoint di gestione (`/api/users`, `DELETE /api/measurements`) servono alla dashboard
-dell'operatore. Le eliminazioni sono rifiutate con `409` (`system_busy`) durante una misura o un
+dell'operatore. `card_uid` (UID della card NFC, esadecimale maiuscolo) esce dal BE solo verso la
+dashboard: lista utenti, log registrazioni e `user_registered`. Le eliminazioni sono rifiutate con `409` (`system_busy`) durante una misura o un
 signup. Dopo ogni modifica il BE manda via WebSocket la `leaderboard` aggiornata e `data_changed`.
-| `GET` | `/api/activity?limit=20` | — | `200` `{"registrations": [{"user_id", "first_name", "last_name", "registered_at"}], "measurements": [{"measurement_id", "user_id", "first_name", "last_name", "value_mv", "mg_l", "percent", "measured_at"}]}`, più recenti prima; `limit` 1–100 (default 20) |
+| `GET` | `/api/activity?limit=20` | — | `200` `{"registrations": [{"user_id", "first_name", "last_name", "card_uid", "registered_at"}], "measurements": [{"measurement_id", "user_id", "first_name", "last_name", "value_mv", "mg_l", "percent", "measured_at"}]}`, più recenti prima; `limit` 1–100 (default 20) |
 | `GET` | `/actuator/health` | — | `200` / `503` `{"status": "UP" \| "DOWN", "components": {"db": ..., "mqtt": ...}}` (senza dettagli) |
 
 CORS: `/api/**` e `/ws` accettano le origini di `partybox.cors.allowed-origin-patterns`
@@ -349,10 +370,10 @@ campo `type`:
 {"type": "status", "state": "IDLE" | "SIGNUP" | "MEASURING", "user_id": 42, "expires_at": "..."}
 {"type": "measure_started", "user_id": 42, "first_name": "Mario", "last_name": "Rossi"}
 {"type": "measure_result", "user_id": 42, "first_name": "Mario", "last_name": "Rossi", "value_mv": 1234, "mg_l": 0.69, "percent": 32, "measured_at": "..."}
-{"type": "measure_failed", "user_id": 42, "reason": "timeout"}
+{"type": "measure_failed", "user_id": 42, "reason": "timeout" | "invalid_value" | "sensor_not_ready"}
 {"type": "card_unknown", "uid": "04A1B2C3D4"}
-{"type": "user_registered", "user_id": 43, "first_name": "Luigi", "last_name": "Verdi", "registered_at": "..."}
-{"type": "devices", "nfc": {"online": true, "since": "..."}, "sensor": {"online": false, "since": "..."}}
+{"type": "user_registered", "user_id": 43, "first_name": "Luigi", "last_name": "Verdi", "card_uid": "04A1B2C3D4", "registered_at": "..."}
+{"type": "devices", "nfc": {"online": true, "since": "..."}, "sensor": {"online": true, "ready": false, "since": "..."}}
 {"type": "data_changed", "scope": "users" | "measurements"}
 ```
 
@@ -365,7 +386,8 @@ i client ricaricano liste e log (`GET /api/users`, `GET /api/activity`). Subito 
 annuncio sul TV): l'annuncio parte solo se il nuovo primo è chi ha appena fatto una misura.
 
 `devices` arriva a ogni cambio di presenza (4.3); `since` è null finché il BE non ha
-ricevuto nulla da quel dispositivo.
+ricevuto nulla da quel dispositivo. `sensor.ready` dice se il sensore ha finito il
+riscaldamento; assente finché A2 non l'ha dichiarato.
 
 Alla connessione il BE invia subito lo snapshot `leaderboard`, lo `status` e i
 `devices` correnti.
@@ -393,6 +415,7 @@ CREATE TABLE measurements (
   id          BIGINT AUTO_INCREMENT PRIMARY KEY,
   user_id     BIGINT NOT NULL,
   value_mv    INT    NOT NULL,                -- 0..3300
+  baseline_mv INT    NULL,                    -- aria pulita prima della misura
   measured_at DATETIME(6) NOT NULL,           -- UTC
   KEY idx_measurements_user (user_id),
   FOREIGN KEY (user_id) REFERENCES users(id)
@@ -433,7 +456,7 @@ Campi JSON: `mg_l` (numero, 2 decimali) e `percent` (intero 0–100); nella clas
 
 ## 7. Decisioni aperte
 
-- Modello e libreria del lettore NFC su A1.
+- Pin del LED di A2. L'hardware di A1 è deciso: PN532 in I²C, LED RGB in PWM, OLED Waveshare in SPI (NFC_SPECS 2).
 - Criterio di classifica: implementata l'ultima misura per utente (prima era il max
   assoluto); classifica per serata da valutare.
 - Calibrazione: la conversione mV → mg/l (6b) è inventata; va tarata sul sensore reale.

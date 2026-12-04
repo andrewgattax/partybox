@@ -28,11 +28,12 @@ export function parseArgs(argv, defaults) {
  * @param {string} o.clientId
  * @param {string[]} o.subscribe topic da sottoscrivere a ogni connessione
  * @param {string} o.presenceTopic topic di presenza (PROJECT_SPECS §4.3): Last Will offline, online alla connessione
+ * @param {() => object} [o.presence] payload di presenza da online (default {online: true}); A2 aggiunge ready
  * @param {object} o.log         logger del dispositivo
  * @param {(topic: string, json: any, raw: string, retained: boolean) => void} o.onMessage
  * @param {(connected: boolean) => void} o.onConnection
  */
-export function connectDevice({ url, clientId, subscribe, presenceTopic, log, onMessage, onConnection }) {
+export function connectDevice({ url, clientId, subscribe, presenceTopic, presence = () => ({ online: true }), log, onMessage, onConnection }) {
   log.info(`Connessione al broker ${url} come ${clientId}…`);
   const offline = JSON.stringify({ online: false });
   const client = mqtt.connect(url, {
@@ -41,13 +42,14 @@ export function connectDevice({ url, clientId, subscribe, presenceTopic, log, on
     protocolVersion: 4, // MQTT 3.1.1 come ArduinoMqttClient
     reconnectPeriod: 5000, // RETRY_DELAY_MS del firmware
     connectTimeout: 5000,
+    keepalive: 6, // MQTT_KEEPALIVE_S dei firmware: Last Will entro 1,5 × 6 = 9 s
     // se la connessione cade senza preavviso è il broker a dire che siamo offline
     will: { topic: presenceTopic, payload: offline, qos: 1, retain: true },
   });
 
   client.on('connect', () => {
     log.info('Connesso al broker');
-    const online = JSON.stringify({ online: true });
+    const online = JSON.stringify(presence());
     log.mqttOut(presenceTopic, `${online} (retained, Last Will ${offline})`);
     client.publish(presenceTopic, online, { qos: 1, retain: true });
     client.subscribe(subscribe, { qos: 1 }, (err) => {
@@ -95,7 +97,15 @@ export function connectDevice({ url, clientId, subscribe, presenceTopic, log, on
     client.publish(presenceTopic, offline, { qos: 1, retain: true }, () => client.end(false, done));
   };
 
-  return { client, publish, shutdown };
+  /** Ripubblica la presenza (retained), es. A2 a fine riscaldamento con ready: true. */
+  const publishPresence = () => {
+    if (!client.connected) return;
+    const online = JSON.stringify(presence());
+    log.mqttOut(presenceTopic, `${online} (retained)`);
+    client.publish(presenceTopic, online, { qos: 1, retain: true });
+  };
+
+  return { client, publish, publishPresence, shutdown };
 }
 
 /** Prompt dei comandi. Con stdin non interattivo (pipe) il programma resta vivo a fine input. */

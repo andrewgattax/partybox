@@ -50,12 +50,12 @@ class AdminServiceTests {
     @Test
     void listMapsBestValueOnlyWhenThereAreMeasurements() {
         when(users.findSummaries()).thenReturn(List.of(
-                new UserSummaryRow(1L, "Mario", "Rossi", NOW, 2L, 1234),
-                new UserSummaryRow(2L, "Luigi", "Verdi", NOW, 0L, null)));
+                new UserSummaryRow(1L, "Mario", "Rossi", "04A1B2C3", NOW, 2L, 1234),
+                new UserSummaryRow(2L, "Luigi", "Verdi", "04A1B2C4", NOW, 0L, null)));
 
         assertThat(service.listUsers()).containsExactly(
-                new UserSummaryDto(1, "Mario", "Rossi", NOW, 2, 0.69, 32),
-                new UserSummaryDto(2, "Luigi", "Verdi", NOW, 0, null, null));
+                new UserSummaryDto(1, "Mario", "Rossi", "04A1B2C3", NOW, 2, 0.69, 32),
+                new UserSummaryDto(2, "Luigi", "Verdi", "04A1B2C4", NOW, 0, null, null));
     }
 
     @Test

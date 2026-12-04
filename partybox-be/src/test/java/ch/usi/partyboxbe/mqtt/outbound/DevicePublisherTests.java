@@ -74,9 +74,12 @@ class DevicePublisherTests {
         publisher.publishNfcFeedback(NfcFeedbackMessage.cancelled());
         verify(gateway).publish("alcolbox/nfc/feedback", false, "{\"result\":\"CANCELLED\"}");
 
-        publisher.publishNfcFeedback(NfcFeedbackMessage.measured("Mario Rossi", 0.69));
+        publisher.publishNfcFeedback(NfcFeedbackMessage.measured("Mario Rossi", 0.69, 3));
         verify(gateway).publish("alcolbox/nfc/feedback", false,
-                "{\"result\":\"MEASURED\",\"name\":\"Mario Rossi\",\"mg_l\":0.69}");
+                "{\"result\":\"MEASURED\",\"name\":\"Mario Rossi\",\"mg_l\":0.69,\"rank\":3}");
+
+        publisher.publishNfcFeedback(NfcFeedbackMessage.error(NfcFeedbackMessage.Reason.SENSOR_NOT_READY));
+        verify(gateway).publish("alcolbox/nfc/feedback", false, "{\"result\":\"ERROR\",\"reason\":\"sensor_not_ready\"}");
 
         publisher.publishNfcFeedback(NfcFeedbackMessage.error(NfcFeedbackMessage.Reason.MEASURE_FAILED));
         verify(gateway).publish("alcolbox/nfc/feedback", false, "{\"result\":\"ERROR\",\"reason\":\"measure_failed\"}");

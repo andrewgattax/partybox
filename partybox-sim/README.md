@@ -15,7 +15,8 @@ Entrambi dichiarano la propria presenza (PROJECT_SPECS §4.3): `{"online": true}
 connessione, Last Will `{"online": false}` se il processo muore, `false` esplicito con `quit`.
 
 Opzioni: `--url mqtt://host:1883` (o `MQTT_URL`), reader `--card <uid>` (card di default),
-sensor `--warmup <s>` (default 5) e `--duration <s>` (default 3). `NO_COLOR=1` per log senza colori.
+sensor `--warmup <s>` (default 5), `--countdown <s>` (default 3) e `--duration <s>` (durata del
+soffio simulato, default 3). `NO_COLOR=1` per log senza colori.
 Serve il broker di `../compose.yaml` e, per avere risposte, il backend avviato.
 
 ## A1 — lettore NFC (`nfc-reader.js`)
@@ -30,43 +31,51 @@ Comandi: `scan [uid]` · `<uid>` (una riga qualsiasi è uno scan) · `random` (c
 
 | Situazione | LED | Display |
 |------------|-----|---------|
-| Nessuna connessione al broker | 🔴 ROSSO veloce | — |
-| Connesso, status non ancora ricevuto | 🟡 GIALLO lento | — |
-| `IDLE` — pronto per il login | 🟢 VERDE fisso | `S-IDLE` |
-| `SIGNUP` — avvicina la card da registrare | 🔵 BLU lento | `S-SIGNUP`: nome e countdown |
-| `BUSY` — misura in corso | 🟡 GIALLO fisso | `S-MEASURING`: nome |
-| Feedback `OK` (login) | 🟢 VERDE veloce, 1.5 s | `S-MEASURING`: nome |
-| Feedback `REGISTERED` | 🟢 VERDE veloce, 1.5 s | `S-REGISTERED`: nome |
+| Nessuna connessione al broker | 🟠 ARANCIONE | — |
+| Connesso, status non ancora ricevuto | 🩵 CIANO | — |
+| `IDLE` — pronto per il login | 🟢 VERDE | `S-IDLE` |
+| `SIGNUP` — avvicina la card da registrare | 🔵 BLU | `S-SIGNUP`: nome e countdown |
+| `BUSY` — misura in corso | 🟡 GIALLO | `S-MEASURING`: nome |
+| Feedback `OK` (login) | 3 lampi 🟢 VERDI | `S-MEASURING`: nome |
+| Feedback `REGISTERED` | 3 lampi 🟢 VERDI | `S-REGISTERED`: nome |
 | Feedback `CANCELLED` | nessun esito | `S-CANCELLED`: nome |
-| Feedback `MEASURED` | 🟢 VERDE veloce, 1.5 s | `S-RESULT`: nome e mg/l |
-| Feedback `ERROR` (`card_unknown`, `already_registered`, `expired`, `measure_failed`, `error`) | 🔴 ROSSO fisso, 1.5 s | schermata dell'errore |
-| Feedback `BUSY` | 🟠 ARANCIONE veloce, 1.5 s | `S-BUSY` |
+| Feedback `MEASURED` | 3 lampi 🟢 VERDI | `S-RESULT`: nome, mg/l e posizione in classifica |
+| Feedback `ERROR` (`card_unknown`, `already_registered`, `expired`, `measure_failed`, `sensor_not_ready`, `error`) | 3 lampi 🔴 ROSSI | schermata dell'errore |
+| Feedback `BUSY` | 3 lampi 🟠 ARANCIONI | `S-BUSY` |
+| Card avvicinata senza connessione o senza status | 3 lampi 🔴 ROSSI | `S-OFFLINE` |
 
 ## A2 — etilometro (`ethanol-sensor.js`)
 
-Come il firmware di `partybox-ard/ethsensor`: su `alcolbox/measure/request` misura per 3 s (campione
-ogni 100 ms, media mobile su 8, massimo), poi pubblica `alcolbox/measure/result`. Una richiesta
-durante una misura o durante il riscaldamento viene ignorata; uno status `IDLE` durante il
-campionamento lo interrompe senza risultato ([`ETH_SPECS.md`](../partybox-ard/ethsensor/ETH_SPECS.md)). Il picco è casuale, oppure fissato con `value`.
+Come il firmware descritto in [`ETH_SPECS.md`](../partybox-ard/ethsensor/ETH_SPECS.md): su
+`alcolbox/measure/request` fa un conto alla rovescia di 3 s, poi campiona il soffio (campione ogni
+100 ms, media mobile su 8, massimo) finché non cala, al massimo 8 s, e pubblica
+`alcolbox/measure/result` con la linea di base (`baseline_mv`, letta in aria pulita ogni minuto).
+La presenza dichiara `ready: false` durante il riscaldamento e `ready: true` dopo: nel frattempo il
+backend rifiuta i login. Una richiesta durante una misura viene ignorata; uno status `IDLE` durante
+la misura la interrompe senza risultato. Il picco è casuale, oppure fissato con `value`.
 
-Comandi: `value <mV>` · `random` · `mode normal|noreply|invalid|slow` · `status` · `help` · `quit`.
+Comandi: `value <mV>` · `random` · `mode normal|noreply|invalid|slow|noblow` · `status` · `help` · `quit`.
 
 | Modalità | Effetto, per testare il backend |
 |----------|-----------------------------------|
 | `normal` | risultato dopo la misura |
 | `noreply` | misura ma non risponde → timeout del BE (15 s), `measure_failed` |
 | `invalid` | invia 5000 mV → il BE scarta (`invalid_value`) |
-| `slow` | misura di 20 s → il risultato arriva dopo il timeout ed è scartato |
+| `slow` | soffio di 20 s → il risultato arriva dopo il timeout ed è scartato |
+| `noblow` | l'utente non soffia → dopo 5 s risultato vicino alla linea di base |
 
 | Situazione | LED |
 |------------|-----|
-| Nessuna connessione al broker | 🔴 ROSSO veloce |
-| Riscaldamento del sensore | 🟣 VIOLA lento |
-| Connesso, status non ancora ricevuto | 🟡 GIALLO lento |
-| `IDLE` | 🟢 VERDE fisso |
-| `MEASURING` — "Nome Cognome: soffia!" | 🔵 BLU fisso |
-| Campionamento in corso | 🔵 BLU veloce |
-| Risultato inviato | 🟢 VERDE veloce, 1.5 s |
-| Pubblicazione fallita | 🔴 ROSSO fisso, 1.5 s |
+| Nessuna connessione al broker | 🟠 ARANCIONE |
+| Riscaldamento del sensore | 🟣 VIOLA |
+| Connesso, status non ancora ricevuto | 🩵 CIANO |
+| `IDLE` | 🟢 VERDE |
+| `MEASURING` — "Nome Cognome: preparati" | 🟡 GIALLO |
+| Conto alla rovescia | 🟡 GIALLO, 3 lampi ⚪ BIANCHI a ogni secondo |
+| Campionamento in corso ("soffia!") | 🔵 BLU |
+| Risultato inviato | 3 lampi 🟢 VERDI |
+| Pubblicazione fallita | 3 lampi 🔴 ROSSI |
 
-Segnali e pattern (lento 1 Hz, veloce 4 Hz) come in [`PROJECT_SPECS.md`](../PROJECT_SPECS.md) §4.5.
+Colori come in [`PROJECT_SPECS.md`](../PROJECT_SPECS.md) §4.5: il LED vero respira sempre nel colore
+dello stato, un esito sono 3 lampi veloci (750 ms). Il simulatore non è collegato al WiFi, quindi
+"disconnesso" vuol dire broker non raggiungibile (`MQTT_CONNECTING`, arancione).

@@ -8,6 +8,7 @@ import ch.usi.partyboxbe.repository.MeasurementRepository;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,6 +28,14 @@ public class LeaderboardService {
 
     public LeaderboardDto getLeaderboard() {
         return new LeaderboardDto(rank(measurementRepository.findLeaderboard()), clock.instant());
+    }
+
+    /** Posizione attuale dell'utente in classifica, vuota se non ha misure. */
+    public Optional<Integer> rankOf(long userId) {
+        return getLeaderboard().entries().stream()
+                .filter(e -> e.userId() == userId)
+                .map(LeaderboardEntryDto::rank)
+                .findFirst();
     }
 
     /** Assegna i rank a righe già ordinate per valore decrescente. */

@@ -14,11 +14,23 @@ La storia dei vecchi repo separati è conservata sotto ogni sottocartella (`git 
   `pio` vanno lanciati dentro il progetto (o con `-d`):
   - `partybox-ard/ethsensor/` — Arduino 2, sensore etanolo (implementato col protocollo vecchio, da migrare).
     **Specifiche: `ethsensor/ETH_SPECS.md`**.
-  - `partybox-ard/nfcscanner/` — Arduino 1, lettore NFC con display OLED (solo scheletro).
-    **Specifiche: `nfcscanner/NFC_SPECS.md`**.
-  - Stati, segnali LED (logici: colore + pattern) e contratto comuni: PROJECT_SPECS §4–5. Lettore NFC,
-    OLED e LED non sono ancora noti: nelle specifiche sono "DA COMPILARE"; le voci `[proposal]` sono da
-    confermare; le 🆕 sono aggiunte al contratto per il display di A1 non ancora fatte in BE e simulatori.
+  - `partybox-ard/nfcscanner/` — Arduino 1, lettore NFC con LED e display OLED: firmware implementato secondo il
+    contratto (MQTT con Last Will e presenza, macchina a stati, schermate, watchdog, comandi seriali `status`,
+    `shutdown`, `restart`). Librerie solo di A1 in `nfcscanner/lib/` (`NfcReader`, `OledDisplay`). Provato sulla
+    scheda senza rete; flusso MQTT con il backend da provare. **Specifiche: `nfcscanner/NFC_SPECS.md`**.
+  - `partybox-ard/nfctest/` — prova isolata (niente WiFi/MQTT) di lettore NFC PN532 in I2C, LED RGB in PWM e
+    display OLED in SPI.
+  - `partybox-ard/lib/` — librerie condivise dai progetti (`lib_extra_dirs = ../lib`, vedi `lib/README.md`):
+    `StatusLed` (LED RGB in PWM 8 bit, sempre in respiro; colori dall'enum `LedColor`; unica API
+    `setColor(colore[, coloreLampi])`, con 3 lampi veloci prima di cambiare; animazioni su un `rtos::Thread`)
+    e `LedConsole` (comandi da seriale per provarlo). Le librerie non
+    contengono pin né tempi: li passa il progetto dal suo `config.h`.
+  - Stati, colori del LED ed esiti (3 lampi) e contratto comuni: PROJECT_SPECS §4–5. Hardware di A1 noto
+    (NFC_SPECS §2): lettore PN532 in I2C e LED RGB in PWM (provati in `nfctest/`), OLED Waveshare 1.5" SSD1327
+    in SPI con U8g2 (in `nfctest/`, da provare sull'hardware). I pin del LED di A2 sono ancora "DA COMPILARE". Niente buzzer né tasto di spegnimento (solo il comando seriale `shutdown`). Le proposte iniziali
+    sono tutte confermate (sezione "Decisioni confermate" di ogni `*_SPECS.md`); la parte di contratto
+    che richiedono (`rank`, `SIGNUP` ripubblicato ogni 5 s, `ready` del sensore con login rifiutato,
+    `baseline_mv`) è già implementata in BE, simulatori e dashboard.
   - `include/config.h` (WiFi, broker, client id, topic, tempi, pin) è ignorato da git: dopo un clone
     copiare `include/config.example.h` in `include/config.h` e inserire i valori reali.
 - `partybox-be/` — backend. **Prima di lavorarci leggere `partybox-be/BACKEND_SPECS.md`**: architettura,
@@ -60,13 +72,15 @@ La storia dei vecchi repo separati è conservata sotto ogni sottocartella (`git 
       della posizione in oro/argento/bronzo, banda metallica sul nome, score in metallo e shimmer periodico. La
       barra 0–100 per ora non è mostrata (`components/leaderboard/Meter.tsx` e stili `.lb__meter*` pronti). Animazioni FLIP sui cambi di posizione. Quando cambia il primo parte l'annuncio a tutto
       schermo "TOP DESIGNATED DRIVER" (`components/leaderboard/TopTakeover.tsx`, ~11 s), nello stesso stile del
-      tabellone (viola, Poppins, celle inclinate, oro); il tabellone mostra il nuovo primo solo 2 s dopo,
+      tabellone (viola, Poppins, celle inclinate, oro), con l'audio `public/designateddriver.mp3`
+      (`components/leaderboard/takeoverSound.ts`: finché il browser blocca l'autoplay la pagina chiede un click o
+      un tasto, una volta sola); il tabellone mostra il nuovo primo solo 2 s dopo,
       quando l'annuncio copre già lo schermo (`HOLD_MS` in `LeaderboardPage.tsx`); tasto `T` per provarlo.
-    - `/dashboard` (tab Monitor) e `/dashboard/users` (tab Utenti: modifica ed eliminazione utenti, reset di
+    - `/dashboard` (tab Monitor) e `/dashboard/users` (tab Utenti: UID della card, ricerca anche per card, modifica ed eliminazione utenti, reset di
       misure e registrazioni con conferma a doppio click) — portatile dell'operatore, stesso stile del tabellone in versione contenuta (viola, Poppins,
       celle inclinate con gradino, oro; `styles/dashboard.css`, sfondi inclinati via `::before`): pannello grande "Stato del sistema"
       colorato come il LED (verde pronto, blu registrazione, giallo misura), registrazione utenti, monitor
-      degli Arduino (presenza, stato comandato, LED teorico, ultimo evento), log registrazioni e misure
+      degli Arduino (presenza, stato comandato, LED teorico, ultimo evento), log registrazioni (con UID della card) e misure
       (storico da `GET /api/activity` + eventi live, `hooks/useActivity.ts`), classifica compatta come mini tabellone.
   - In Docker: `Dockerfile` (build Vite + nginx, `VITE_API_URL` come build arg) e `nginx.conf` (fallback SPA).
     Il container `partybox-frontend` usa la porta 5173 come il dev server: non avviarli insieme.

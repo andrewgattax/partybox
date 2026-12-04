@@ -24,7 +24,7 @@ class SignupDeviceListenerTests {
 
     @Test
     void completedGivesRegisteredWithName() {
-        listener.onCompleted(new SignupCompletedEvent(UUID.randomUUID(), new UserDto(43, "Mario", "Rossi", Instant.now())));
+        listener.onCompleted(new SignupCompletedEvent(UUID.randomUUID(), new UserDto(43, "Mario", "Rossi", Instant.now()), "04A1B2C3"));
 
         verify(publisher).publishNfcFeedback(NfcFeedbackMessage.registered("Mario Rossi"));
     }

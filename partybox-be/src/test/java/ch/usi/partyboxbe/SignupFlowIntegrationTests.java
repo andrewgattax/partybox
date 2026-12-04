@@ -97,7 +97,7 @@ class SignupFlowIntegrationTests {
             assertThat(userService.getById(userId).fullName()).isEqualTo("Mario Rossi");
             assertThat(stream.isClosedByServer()).isTrue();
         }
-        assertThat(feedback.poll(5, TimeUnit.SECONDS)).isEqualTo("{\"result\":\"OK\",\"name\":\"Mario Rossi\"}");
+        assertThat(feedback.poll(5, TimeUnit.SECONDS)).isEqualTo("{\"result\":\"REGISTERED\",\"name\":\"Mario Rossi\"}");
         assertThat(stateService.current().isIdle()).isTrue();
     }
 
@@ -162,6 +162,8 @@ class SignupFlowIntegrationTests {
             assertThat(cancelled.data()).contains(requestId);
             assertThat(stream.isClosedByServer()).isTrue();
         }
+        // A1 lo sa da un feedback dedicato, non deve dedurlo dallo status
+        assertThat(feedback.poll(5, TimeUnit.SECONDS)).isEqualTo("{\"result\":\"CANCELLED\"}");
     }
 
     @Test

@@ -89,17 +89,17 @@ class WebSocketEventListenerTests {
 
     @Test
     void userRegisteredIsBroadcast() {
-        listener.onUserRegistered(new SignupCompletedEvent(REQUEST_ID, MARIO));
+        listener.onUserRegistered(new SignupCompletedEvent(REQUEST_ID, MARIO, "04A1B2C3"));
 
-        verify(registry).broadcast(new WsUserRegistered(42, "Mario", "Rossi", NOW));
+        verify(registry).broadcast(new WsUserRegistered(42, "Mario", "Rossi", "04A1B2C3", NOW));
     }
 
     @Test
     void presenceChangeBroadcastsCurrentSnapshot() {
-        var devices = new DevicesDto(new DevicePresenceDto(true, NOW), DevicePresenceDto.unknown());
+        var devices = new DevicesDto(new DevicePresenceDto(true, null, NOW), DevicePresenceDto.unknown());
         when(presenceService.snapshot()).thenReturn(devices);
 
-        listener.onPresenceChanged(new DevicePresenceChangedEvent(Device.NFC, new DevicePresenceDto(true, NOW)));
+        listener.onPresenceChanged(new DevicePresenceChangedEvent(Device.NFC, new DevicePresenceDto(true, null, NOW)));
 
         verify(registry).broadcast(WsDevices.from(devices));
     }

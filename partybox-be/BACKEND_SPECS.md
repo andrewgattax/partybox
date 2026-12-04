@@ -305,8 +305,8 @@ pubblicazione.
 
 **Payload** (`dto/mqtt/`), uno per topic come in PROJECT_SPECS §5:
 `NfcScanMessage(uid)`, `NfcSignupMessage(uid, requestId)`, `MeasureResultMessage(userId, requestId,
-valueMv)`, `NfcStatusMessage(state, requestId?, expiresInS?)`, `NfcFeedbackMessage(result, reason?,
-name?)`, `MeasureRequestMessage(userId, requestId)`, `SensorStatusMessage(state, userId?, name?)`.
+valueMv, baselineMv?)`, `NfcStatusMessage(state, requestId?, expiresInS?, userId?, name?)`, `NfcFeedbackMessage(result,
+reason?, name?, mgL?, rank?)`, `DeviceOnlineMessage(online, ready?)`, `MeasureRequestMessage(userId, requestId)`, `SensorStatusMessage(state, userId?, name?)`.
 I campi null **non** si serializzano (`@JsonInclude(NON_NULL)`), così i payload restano piccoli per
 gli Arduino. Stati e risultati sono enum annidati nei record (`NfcStatusMessage.State`,
 `NfcFeedbackMessage.Result`/`Reason`, `SensorStatusMessage.State`), con factory statiche (`idle()`,
@@ -396,6 +396,9 @@ rileggere l'utente dal DB. Il tempo viene da un bean `Clock` (`config/TimeConfig
 
 - All'avvio (`ApplicationReadyEvent`) pubblica `IDLE` su entrambi, così un retained rimasto da
   un'esecuzione precedente non lascia i LED in uno stato sbagliato.
+- Durante un `SIGNUP`, ogni `partybox.signup.status-refresh` (5 s, task periodico sul
+  `partyboxTimeoutScheduler`) ripubblica `nfc/status` con i secondi rimasti: il retained ha quelli
+  iniziali, e un A1 che si riconnette mostrerebbe un countdown sbagliato.
 
 **Definition of done**
 - Unit test con scheduler finto o timeout brevi: tutte le transizioni valide e non valide,
@@ -437,7 +440,10 @@ Obiettivo: PROJECT_SPECS §3.1 end-to-end.
   2. Se lo stato non è `IDLE`: pubblica `ScanRejectedEvent(currentPhase)` e termina **senza** lanciare
      eccezioni (è un caso previsto, non un errore). Il controllo avviene prima della ricerca sul DB.
   3. Se la card non è registrata: pubblica `UnknownCardScannedEvent(uid)` e termina.
-  4. Altrimenti chiama `beginMeasurement(user.id(), user.fullName())` e pubblica
+  4. Se `DevicePresenceService.sensorNotReady()` (A2 dichiarato offline o con `ready: false`; mai
+     visto = pronto, per i firmware senza presenza): pubblica
+     `MeasurementFailedEvent(null, user, SENSOR_NOT_READY)` e termina, senza avviare la misura.
+  5. Altrimenti chiama `beginMeasurement(user.id(), user.fullName())` e pubblica
      `MeasurementStartedEvent(requestId, user)`. Se `beginMeasurement` lancia `SystemBusyException` (corsa con un altro scan), si
      comporta come al punto 2.
 - `void onMeasureResult(MeasureResultMessage msg)` (`@Transactional`, handler di
@@ -448,6 +454,8 @@ Obiettivo: PROJECT_SPECS §3.1 end-to-end.
     (`StaleRequestException`) il risultato viene scartato e non si salva nulla.
   - Valida `value_mv` nell'intervallo 0–3300 (fondo scala dell'ADC a 3.3V). Fuori range: la misura si
     chiude subito con `MeasurementFailedEvent(INVALID_VALUE)`, senza aspettare il timeout.
+  - `baseline_mv` facoltativo: salvato in `measurements.baseline_mv` se in 0–3300, altrimenti log WARN e
+    null (la misura resta valida).
   - Salva la `Measurement` e pubblica `MeasurementCompletedEvent(requestId, user, valueMv)`.
 - Timeout misura: su `SystemStateChangedEvent` con `reason = EXPIRED` e fase precedente `MEASURING`
   si pubblica `MeasurementFailedEvent(requestId, user, TIMEOUT)`.
@@ -460,6 +468,8 @@ Obiettivo: PROJECT_SPECS §3.1 end-to-end.
 | `MeasurementStartedEvent` | `measure/request` ad A2 e feedback `OK` con nome ad A1 |
 | `UnknownCardScannedEvent` | feedback `ERROR` / `card_unknown` |
 | `ScanRejectedEvent` | feedback `BUSY` |
+| `MeasurementCompletedEvent` | feedback `MEASURED` con nome, mg/l e `rank` (`LeaderboardService.rankOf`, after commit) |
+| `MeasurementFailedEvent` | feedback `ERROR` / `sensor_not_ready` (reason `SENSOR_NOT_READY`), altrimenti `measure_failed` |
 
 Lo status dei LED lo gestisce già il capitolo 4.
 
@@ -603,7 +613,8 @@ Per la dashboard dell'operatore (PROJECT_SPECS §4.3, §5b, §5d).
 - **Presenza Arduino**: topic retained `alcolbox/nfc/online` e `alcolbox/sensor/online` (Last Will
   `{"online": false}`), DTO `DeviceOnlineMessage`, handler `NfcOnlineHandler` / `SensorOnlineHandler` →
   `DevicePresenceService` (stato per `Device`, con l'istante dell'ultimo cambio; evento
-  `DevicePresenceChangedEvent` solo se lo stato cambia). `GET /api/devices`.
+  `DevicePresenceChangedEvent` solo se lo stato cambia). `GET /api/devices`. A2 dichiara anche `ready`
+  (false durante il riscaldamento): `DevicePresenceDto.ready`, omesso se non dichiarato, null se offline.
 - **Storico**: `GET /api/activity?limit=` (1–100, default 20) → `ActivityService`: ultime registrazioni
   (`UserRepository.findByOrderByCreatedAtDescIdDesc`) e ultime misure con il loro utente in una query
   (`@EntityGraph`, `MeasurementRepository.findByOrderByMeasuredAtDescIdDesc`).
@@ -651,12 +662,12 @@ query in `RepositoryTests`, JSON di `data_changed` in `WsMessageTests`.
 | `ScanRejectedEvent(currentPhase)` | `MeasurementService` | MQTT feedback |
 | `UnknownCardScannedEvent(uid)` | `MeasurementService` | MQTT feedback, WS |
 | `MeasurementStartedEvent(requestId, user)` | `MeasurementService` | MQTT request + feedback, WS |
-| `MeasurementCompletedEvent(requestId, user, valueMv)` | `MeasurementService` | WS (after commit) |
-| `MeasurementFailedEvent(requestId, user, reason)` (`timeout` / `invalid_value`) | `MeasurementService` | WS |
-| `SignupCompletedEvent(requestId, user)` | `SignupService` | SSE, MQTT feedback |
+| `MeasurementCompletedEvent(requestId, user, valueMv)` | `MeasurementService` | WS, MQTT feedback `MEASURED` (after commit) |
+| `MeasurementFailedEvent(requestId?, user, reason)` (`timeout` / `invalid_value` / `sensor_not_ready`, senza requestId) | `MeasurementService` | WS, MQTT feedback `measure_failed` / `sensor_not_ready` |
+| `SignupCompletedEvent(requestId, user)` | `SignupService` | SSE, MQTT feedback `REGISTERED` |
 | `SignupFailedEvent(requestId, reason)` (`already_registered` / `internal_error`) | `SignupService` | SSE, MQTT feedback |
 | `SignupExpiredEvent(requestId)` | `SignupService` | SSE, MQTT feedback |
-| `SignupCancelledEvent(requestId)` | `SignupService` | SSE (`cancelled`) |
+| `SignupCancelledEvent(requestId)` | `SignupService` | SSE (`cancelled`), MQTT feedback `CANCELLED` |
 | `SignupCompletedEvent` (anche) | `SignupService` | WS `user_registered` (after commit) |
 | `DevicePresenceChangedEvent(device, presence)` | `DevicePresenceService` | WS `devices` |
 | `DataChangedEvent(scope)` | `AdminService` | WS `leaderboard` + `data_changed` (after commit) |

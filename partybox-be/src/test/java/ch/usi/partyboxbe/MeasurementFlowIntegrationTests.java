@@ -3,8 +3,10 @@ package ch.usi.partyboxbe;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ch.usi.partyboxbe.dto.UserDto;
+import ch.usi.partyboxbe.model.Device;
 import ch.usi.partyboxbe.model.SystemState;
 import ch.usi.partyboxbe.mqtt.MqttProperties;
+import ch.usi.partyboxbe.service.DevicePresenceService;
 import ch.usi.partyboxbe.service.SystemStateService;
 import ch.usi.partyboxbe.service.UserService;
 import java.nio.charset.StandardCharsets;
@@ -43,6 +45,7 @@ class MeasurementFlowIntegrationTests {
     @Autowired SystemStateService stateService;
     @Autowired JdbcTemplate jdbc;
     @Autowired JsonMapper json;
+    @Autowired DevicePresenceService presenceService;
 
     MqttClient a1;
     MqttClient a2;
@@ -51,6 +54,8 @@ class MeasurementFlowIntegrationTests {
     final BlockingQueue<String> nfcStatus = new LinkedBlockingQueue<>();
     final BlockingQueue<String> sensorStatus = new LinkedBlockingQueue<>();
     UserDto mario;
+    /** Presenza di A2 retained sul broker prima del test (es. un simulatore acceso), da ripristinare. */
+    byte[] previousSensorPresence;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -63,6 +68,8 @@ class MeasurementFlowIntegrationTests {
 
         mario = userService.register("Mario", "Rossi", randomUid());
         awaitBackendListening();
+        previousSensorPresence = retainedSensorPresence();
+        setSensorPresence("{\"online\": true, \"ready\": true}");
     }
 
     @AfterEach
@@ -71,6 +78,8 @@ class MeasurementFlowIntegrationTests {
         if (!state.isIdle()) {
             stateService.cancel(state.requestId());
         }
+        a2.publish(props.topics().sensorOnline(),
+                previousSensorPresence == null ? new byte[0] : previousSensorPresence, 1, true);
         jdbc.update("delete from measurements where user_id = ?", mario.id());
         jdbc.update("delete from users where id = ?", mario.id());
         for (MqttClient c : new MqttClient[] {a1, a2}) {
@@ -91,13 +100,20 @@ class MeasurementFlowIntegrationTests {
 
         // A2 risponde con la misura
         a2.publish(props.topics().measureResult(), bytes(
-                "{\"user_id\": " + mario.id() + ", \"request_id\": \"" + requestId + "\", \"value_mv\": 1234}"), 1, false);
+                "{\"user_id\": " + mario.id() + ", \"request_id\": \"" + requestId + "\", \"value_mv\": 1234,"
+                + " \"baseline_mv\": 210}"), 1, false);
 
         awaitIdle();
         assertThat(jdbc.queryForList("select value_mv from measurements where user_id = ?", Integer.class, mario.id()))
                 .containsExactly(1234);
+        assertThat(jdbc.queryForList("select baseline_mv from measurements where user_id = ?", Integer.class, mario.id()))
+                .containsExactly(210);
         assertThat(lastOf(nfcStatus)).isEqualTo("{\"state\":\"IDLE\"}");
         assertThat(lastOf(sensorStatus)).isEqualTo("{\"state\":\"IDLE\"}");
+        // display di A1: nome, valore e posizione; 1234 mV → (1234 − 200) / 1500 = 0.69 mg/l
+        // (la posizione dipende dagli altri utenti del DB di sviluppo)
+        assertThat(feedback.poll(5, TimeUnit.SECONDS))
+                .matches("\\{\"result\":\"MEASURED\",\"name\":\"Mario Rossi\",\"mg_l\":0\\.69,\"rank\":\\d+}");
     }
 
     @Test
@@ -108,6 +124,17 @@ class MeasurementFlowIntegrationTests {
         scan(cardOf(mario));
 
         assertThat(feedback.poll(5, TimeUnit.SECONDS)).isEqualTo("{\"result\":\"BUSY\"}");
+    }
+
+    @Test
+    void sensorWarmingUpRefusesLogin() throws Exception {
+        setSensorPresence("{\"online\": true, \"ready\": false}");
+
+        scan(cardOf(mario));
+
+        assertThat(feedback.poll(5, TimeUnit.SECONDS)).isEqualTo("{\"result\":\"ERROR\",\"reason\":\"sensor_not_ready\"}");
+        assertThat(measureRequests.poll(500, TimeUnit.MILLISECONDS)).isNull();
+        assertThat(stateService.current().isIdle()).isTrue();
     }
 
     @Test
@@ -141,6 +168,31 @@ class MeasurementFlowIntegrationTests {
             }
         }
         throw new AssertionError("Il backend non risponde su MQTT");
+    }
+
+    private byte[] retainedSensorPresence() throws Exception {
+        BlockingQueue<byte[]> retained = new LinkedBlockingQueue<>();
+        a2.subscribe(props.topics().sensorOnline(), 1, (t, m) -> {
+            if (m.isRetained()) retained.add(m.getPayload());
+        });
+        byte[] payload = retained.poll(500, TimeUnit.MILLISECONDS);
+        a2.unsubscribe(props.topics().sensorOnline());
+        return payload;
+    }
+
+    /** Pubblica la presenza di A2 (retained) e aspetta che il BE l'abbia ricevuta. */
+    private void setSensorPresence(String payload) throws Exception {
+        a2.publish(props.topics().sensorOnline(), bytes(payload), 1, true);
+        Map<?, ?> expected = json.readValue(payload, Map.class);
+        for (int i = 0; i < 50; i++) {
+            var sensor = presenceService.get(Device.SENSOR);
+            if (sensor.online() == Boolean.TRUE.equals(expected.get("online"))
+                    && java.util.Objects.equals(sensor.ready(), expected.get("ready"))) {
+                return;
+            }
+            Thread.sleep(50);
+        }
+        throw new AssertionError("Il BE non ha ricevuto la presenza di A2: " + payload);
     }
 
     private void awaitIdle() throws Exception {

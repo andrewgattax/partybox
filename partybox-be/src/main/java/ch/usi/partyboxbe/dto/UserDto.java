@@ -5,8 +5,8 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.time.Instant;
 
 /**
- * Utente come lo vedono FE, eventi e altri service. Lo UID della card non è incluso:
- * resta dentro il backend.
+ * Utente come lo vedono eventi, display e altri service. Lo UID della card non è incluso: lo
+ * espongono solo i DTO della dashboard (log registrazioni, tab Utenti).
  */
 public record UserDto(long id, String firstName, String lastName, Instant createdAt) {
 

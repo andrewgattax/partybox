@@ -86,7 +86,7 @@ public class SignupService {
             UserDto user = userService.register(data.firstName(), data.lastName(), uid.value());
             log.info("[SIGNUP] Completato: card {} associata a {} (utente {}, richiesta {})",
                     uid, user.fullName(), user.id(), requestId);
-            events.publishEvent(new SignupCompletedEvent(requestId, user));
+            events.publishEvent(new SignupCompletedEvent(requestId, user, uid.value()));
         } catch (CardAlreadyRegisteredException e) {
             log.info("[SIGNUP] Fallito: card {} già registrata (richiesta {})", uid, requestId);
             events.publishEvent(new SignupFailedEvent(requestId, SignupFailedEvent.Reason.ALREADY_REGISTERED));
