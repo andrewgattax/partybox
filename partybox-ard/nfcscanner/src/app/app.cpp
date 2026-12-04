@@ -556,6 +556,11 @@ void printStatus() {
     Serial.print(" · MAC ");
     Serial.print(mac);
   }
+  Serial.print(" · LED ");
+  Serial.print(ledColorName(ui_led::currentColor()));
+  Serial.print(" (thread: ");
+  Serial.print(ui_led::frames());
+  Serial.print(" giri)");
   Serial.print(" · broker ");
   Serial.print(mqtt_link::connected() ? "ok" : "no");
   if (lastUid.length()) {

@@ -27,16 +27,6 @@ void NfcReader::begin(const Config& config) {
 
 bool NfcReader::tryInit() {
   lastInitAttempt_ = millis();
-  {  // DIAGNOSTICA TEMPORANEA
-    const unsigned long t = millis();
-    cfg_.wire->beginTransmission((uint8_t)PN532_I2C_ADDRESS);
-    const uint8_t r = cfg_.wire->endTransmission();
-    Serial.print("[NFC] sonda I2C 0x24: risultato ");
-    Serial.print(r);
-    Serial.print(" in ");
-    Serial.print(millis() - t);
-    Serial.println(" ms");
-  }
   pn532_->begin();
   const uint32_t version = pn532_->getFirmwareVersion();
   if (version == 0) {

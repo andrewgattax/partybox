@@ -97,6 +97,7 @@ void StatusLed::run() {
   const unsigned long blinkTotalMs = 2UL * cfg_.blinkCount * cfg_.blinkHalfMs;
 
   while (true) {
+    frames_ = frames_ + 1;
     mutex_.lock();
     const unsigned long now = millis();
     // Lampi finiti: si passa al colore, con il respiro che parte dal massimo.

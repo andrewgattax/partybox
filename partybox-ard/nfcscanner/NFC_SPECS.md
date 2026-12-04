@@ -408,7 +408,8 @@ MQTT ricevuto o pubblicato va loggato con topic e payload (`[MQTT] <- …`, `[MQ
 credenziali WiFi.
 
 Comandi (una parola per riga, invio): `status` (stato, schermata, NFC, WiFi con IP e RSSI, MAC,
-broker, ultimo UID) · `shutdown` (spegnimento ordinato, 6.1) · `restart` (riavvio software) · `help`.
+colore del LED e giri del suo thread (devono aumentare: se sono fermi, il LED è congelato), broker,
+ultimo UID) · `shutdown` (spegnimento ordinato, 6.1) · `restart` (riavvio software) · `help`.
 
 ## 9. Prove
 

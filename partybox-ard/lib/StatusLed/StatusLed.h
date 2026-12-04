@@ -53,13 +53,20 @@ class StatusLed {
 
   LedColor color();
 
+  // Giri fatti dal thread del LED (diagnostica: se non aumenta, il thread non gira e il LED è fermo).
+  uint32_t frames() const { return frames_; }
+
  private:
   void run();
   void writeDuty(uint8_t r, uint8_t g, uint8_t b);
   void wake();
 
   Config cfg_{};
-  rtos::Thread thread_{osPriorityBelowNormal, 2048, nullptr, "StatusLed"};
+  // Priorità SOPRA Normal: con un socket TCP aperto il thread "readSocket" del core (priorità Normal)
+  // non dorme mai (recv non bloccante + yield in un ciclo), e yield() cede la CPU solo a thread di pari
+  // priorità. Un thread del LED a BelowNormal resterebbe fermo per sempre sull'ultimo colore scritto.
+  // Il thread del LED dorme quasi sempre (si sveglia ogni 20 ms per pochi µs): non toglie CPU a nessuno.
+  rtos::Thread thread_{osPriorityAboveNormal, 2048, nullptr, "StatusLed"};
   rtos::Mutex mutex_;
   rtos::EventFlags flags_;
 
@@ -73,4 +80,5 @@ class StatusLed {
   // Solo thread del LED: ultimo duty scritto, per non riscrivere i pin se non cambia
   int writtenR_ = -1, writtenG_ = -1, writtenB_ = -1;
   bool started_ = false;
+  volatile uint32_t frames_ = 0;
 };

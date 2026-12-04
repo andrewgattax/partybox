@@ -20,4 +20,8 @@ void showOff();
 
 LedColor colorOf(LocalState state);
 
+// Per `status`: colore attuale e giri del thread del LED.
+LedColor currentColor();
+uint32_t frames();
+
 }  // namespace ui_led
