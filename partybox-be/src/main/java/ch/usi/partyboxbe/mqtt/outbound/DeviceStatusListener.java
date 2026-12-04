@@ -52,8 +52,8 @@ public class DeviceStatusListener {
     NfcStatusMessage nfcStatus(SystemState state) {
         return switch (state.phase()) {
             case IDLE -> NfcStatusMessage.idle();
-            case SIGNUP -> NfcStatusMessage.signup(state.requestId(), secondsLeft(state));
-            case MEASURING -> NfcStatusMessage.busy();
+            case SIGNUP -> NfcStatusMessage.signup(state.requestId(), secondsLeft(state), state.userName());
+            case MEASURING -> NfcStatusMessage.busy(state.userId(), state.userName());
         };
     }
 

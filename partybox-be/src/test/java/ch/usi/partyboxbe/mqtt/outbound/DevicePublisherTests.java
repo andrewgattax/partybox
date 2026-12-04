@@ -40,12 +40,13 @@ class DevicePublisherTests {
         publisher.publishNfcStatus(NfcStatusMessage.idle());
         verify(gateway).publish("alcolbox/nfc/status", true, "{\"state\":\"IDLE\"}");
 
-        publisher.publishNfcStatus(NfcStatusMessage.signup(REQUEST_ID, 30));
+        publisher.publishNfcStatus(NfcStatusMessage.signup(REQUEST_ID, 30, "Mario Rossi"));
         verify(gateway).publish("alcolbox/nfc/status", true,
-                "{\"state\":\"SIGNUP\",\"request_id\":\"" + REQUEST_ID + "\",\"expires_in_s\":30}");
+                "{\"state\":\"SIGNUP\",\"request_id\":\"" + REQUEST_ID + "\",\"expires_in_s\":30,\"name\":\"Mario Rossi\"}");
 
-        publisher.publishNfcStatus(NfcStatusMessage.busy());
-        verify(gateway).publish("alcolbox/nfc/status", true, "{\"state\":\"BUSY\"}");
+        publisher.publishNfcStatus(NfcStatusMessage.busy(42, "Mario Rossi"));
+        verify(gateway).publish("alcolbox/nfc/status", true,
+                "{\"state\":\"BUSY\",\"user_id\":42,\"name\":\"Mario Rossi\"}");
     }
 
     @Test
@@ -66,6 +67,19 @@ class DevicePublisherTests {
 
         publisher.publishNfcFeedback(NfcFeedbackMessage.busy());
         verify(gateway).publish("alcolbox/nfc/feedback", false, "{\"result\":\"BUSY\"}");
+
+        publisher.publishNfcFeedback(NfcFeedbackMessage.registered("Mario Rossi"));
+        verify(gateway).publish("alcolbox/nfc/feedback", false, "{\"result\":\"REGISTERED\",\"name\":\"Mario Rossi\"}");
+
+        publisher.publishNfcFeedback(NfcFeedbackMessage.cancelled());
+        verify(gateway).publish("alcolbox/nfc/feedback", false, "{\"result\":\"CANCELLED\"}");
+
+        publisher.publishNfcFeedback(NfcFeedbackMessage.measured("Mario Rossi", 0.69));
+        verify(gateway).publish("alcolbox/nfc/feedback", false,
+                "{\"result\":\"MEASURED\",\"name\":\"Mario Rossi\",\"mg_l\":0.69}");
+
+        publisher.publishNfcFeedback(NfcFeedbackMessage.error(NfcFeedbackMessage.Reason.MEASURE_FAILED));
+        verify(gateway).publish("alcolbox/nfc/feedback", false, "{\"result\":\"ERROR\",\"reason\":\"measure_failed\"}");
     }
 
     @Test

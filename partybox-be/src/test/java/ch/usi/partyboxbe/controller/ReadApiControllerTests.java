@@ -112,7 +112,7 @@ class ReadApiControllerTests {
 
     @Test
     void signupStatusDoesNotExposeRequestId() throws Exception {
-        when(stateService.current()).thenReturn(SystemState.signup(UUID.randomUUID(), NOW.plusSeconds(30)));
+        when(stateService.current()).thenReturn(SystemState.signup(UUID.randomUUID(), "Mario Rossi", NOW.plusSeconds(30)));
 
         mvc.perform(get("/api/status"))
                 .andExpect(status().isOk())

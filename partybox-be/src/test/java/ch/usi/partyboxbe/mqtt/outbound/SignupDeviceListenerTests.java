@@ -4,6 +4,7 @@ import static org.mockito.Mockito.verify;
 
 import ch.usi.partyboxbe.dto.UserDto;
 import ch.usi.partyboxbe.dto.mqtt.NfcFeedbackMessage;
+import ch.usi.partyboxbe.event.SignupCancelledEvent;
 import ch.usi.partyboxbe.event.SignupCompletedEvent;
 import ch.usi.partyboxbe.event.SignupExpiredEvent;
 import ch.usi.partyboxbe.event.SignupFailedEvent;
@@ -22,10 +23,10 @@ class SignupDeviceListenerTests {
     @InjectMocks SignupDeviceListener listener;
 
     @Test
-    void completedGivesOkWithName() {
+    void completedGivesRegisteredWithName() {
         listener.onCompleted(new SignupCompletedEvent(UUID.randomUUID(), new UserDto(43, "Mario", "Rossi", Instant.now())));
 
-        verify(publisher).publishNfcFeedback(NfcFeedbackMessage.ok("Mario Rossi"));
+        verify(publisher).publishNfcFeedback(NfcFeedbackMessage.registered("Mario Rossi"));
     }
 
     @Test
@@ -40,6 +41,13 @@ class SignupDeviceListenerTests {
         listener.onFailed(new SignupFailedEvent(UUID.randomUUID(), SignupFailedEvent.Reason.INTERNAL_ERROR));
 
         verify(publisher).publishNfcFeedback(NfcFeedbackMessage.error(NfcFeedbackMessage.Reason.ERROR));
+    }
+
+    @Test
+    void cancelledGivesCancelled() {
+        listener.onCancelled(new SignupCancelledEvent(UUID.randomUUID()));
+
+        verify(publisher).publishNfcFeedback(NfcFeedbackMessage.cancelled());
     }
 
     @Test

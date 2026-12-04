@@ -73,11 +73,13 @@ class SystemStateServiceTests {
 
     @Test
     void beginSignupMovesToSignupWithTimeout() {
-        SystemState state = service.beginSignup();
+        SystemState state = service.beginSignup("Mario Rossi");
 
         assertThat(state.phase()).isEqualTo(Phase.SIGNUP);
         assertThat(state.requestId()).isNotNull();
         assertThat(state.expiresAt()).isEqualTo(NOW.plusSeconds(30));
+        assertThat(state.userName()).isEqualTo("Mario Rossi");
+        assertThat(state.userId()).isNull();
         assertThat(service.current()).isEqualTo(state);
         assertThat(scheduled).singleElement().extracting(ScheduledTask::at).isEqualTo(NOW.plusSeconds(30));
         assertThat(lastEvent()).isEqualTo(new SystemStateChangedEvent(SystemState.idle(), state, Reason.STARTED));
@@ -95,12 +97,12 @@ class SystemStateServiceTests {
 
     @Test
     void cannotBeginWhileBusy() {
-        SystemState signup = service.beginSignup();
+        SystemState signup = service.beginSignup("Mario Rossi");
 
         assertThatThrownBy(() -> service.beginMeasurement(42, "Mario Rossi"))
                 .isInstanceOf(SystemBusyException.class)
                 .hasMessageContaining("registrazione");
-        assertThatThrownBy(() -> service.beginSignup()).isInstanceOf(SystemBusyException.class);
+        assertThatThrownBy(() -> service.beginSignup("Mario Rossi")).isInstanceOf(SystemBusyException.class);
         assertThat(service.current()).isEqualTo(signup);
         assertThat(events).hasSize(1);
         assertThat(scheduled).hasSize(1);
@@ -130,7 +132,7 @@ class SystemStateServiceTests {
 
     @Test
     void cancelIsIdempotent() {
-        SystemState state = service.beginSignup();
+        SystemState state = service.beginSignup("Mario Rossi");
 
         assertThat(service.cancel(state.requestId())).isTrue();
         assertThat(service.cancel(state.requestId())).isFalse();
@@ -143,7 +145,7 @@ class SystemStateServiceTests {
 
     @Test
     void timeoutExpiresTheOperation() {
-        SystemState state = service.beginSignup();
+        SystemState state = service.beginSignup("Mario Rossi");
 
         scheduled.getFirst().task().run();
 
@@ -159,7 +161,7 @@ class SystemStateServiceTests {
     void timeoutAfterCompleteHasNoEffect() {
         SystemState first = service.beginMeasurement(42, "Mario Rossi");
         service.complete(first.requestId());
-        SystemState second = service.beginSignup();
+        SystemState second = service.beginSignup("Mario Rossi");
         int eventsBefore = events.size();
 
         // il timer della prima operazione scatta in ritardo (corsa timeout/complete)
@@ -182,7 +184,7 @@ class SystemStateServiceTests {
                         throw new IllegalStateException("listener rotto");
                     }
                 });
-        failing.beginSignup();
+        failing.beginSignup("Mario Rossi");
 
         assertThatCode(() -> scheduled.getFirst().task().run()).doesNotThrowAnyException();
         assertThat(failing.current()).isEqualTo(SystemState.idle());

@@ -44,7 +44,7 @@ class WsMessageTests {
     void statusOmitsNullsAndRequestId() {
         assertThat(writer.writeValueAsString(WsStatus.from(SystemState.idle())))
                 .isEqualTo("{\"type\":\"status\",\"state\":\"IDLE\"}");
-        assertThat(writer.writeValueAsString(WsStatus.from(SystemState.signup(UUID.randomUUID(), NOW))))
+        assertThat(writer.writeValueAsString(WsStatus.from(SystemState.signup(UUID.randomUUID(), "Mario Rossi", NOW))))
                 .isEqualTo("{\"type\":\"status\",\"state\":\"SIGNUP\",\"expires_at\":\"2026-12-03T20:00:00Z\"}");
         assertThat(writer.writeValueAsString(WsStatus.from(SystemState.measuring(UUID.randomUUID(), 42, "Mario Rossi", NOW))))
                 .isEqualTo("{\"type\":\"status\",\"state\":\"MEASURING\",\"user_id\":42,\"expires_at\":\"2026-12-03T20:00:00Z\"}");

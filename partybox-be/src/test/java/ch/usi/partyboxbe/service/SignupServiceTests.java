@@ -38,7 +38,7 @@ class SignupServiceTests {
 
     static final Instant NOW = Instant.parse("2026-12-03T20:00:00Z");
     static final UUID REQUEST_ID = UUID.randomUUID();
-    static final SystemState SIGNUP = SystemState.signup(REQUEST_ID, NOW.plusSeconds(30));
+    static final SystemState SIGNUP = SystemState.signup(REQUEST_ID, "Mario Rossi", NOW.plusSeconds(30));
     static final UserDto MARIO = new UserDto(43, "Mario", "Rossi", NOW);
 
     SystemStateService stateService;
@@ -56,7 +56,7 @@ class SignupServiceTests {
 
     @Test
     void startReturnsTicketAndKeepsPendingData() {
-        when(stateService.beginSignup()).thenReturn(SIGNUP);
+        when(stateService.beginSignup("Mario Rossi")).thenReturn(SIGNUP);
 
         SignupTicket ticket = service.start("Mario", "Rossi");
 
@@ -66,7 +66,7 @@ class SignupServiceTests {
 
     @Test
     void startWhileBusyPropagatesAndKeepsNothing() {
-        when(stateService.beginSignup()).thenThrow(new SystemBusyException("misura in corso"));
+        when(stateService.beginSignup("Mario Rossi")).thenThrow(new SystemBusyException("misura in corso"));
 
         assertThatThrownBy(() -> service.start("Mario", "Rossi")).isInstanceOf(SystemBusyException.class);
         assertThat(service.pendingCount()).isZero();
@@ -191,7 +191,7 @@ class SignupServiceTests {
     }
 
     private void startSignup() {
-        when(stateService.beginSignup()).thenReturn(SIGNUP);
+        when(stateService.beginSignup("Mario Rossi")).thenReturn(SIGNUP);
         when(stateService.current()).thenReturn(SIGNUP);
         service.start("Mario", "Rossi");
     }

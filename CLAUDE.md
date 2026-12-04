@@ -12,10 +12,15 @@ La storia dei vecchi repo separati è conservata sotto ogni sottocartella (`git 
 
 - `partybox-ard/` — firmware. Due progetti PlatformIO separati, entrambi per Portenta H7 (M7); i comandi
   `pio` vanno lanciati dentro il progetto (o con `-d`):
-  - `partybox-ard/ethsensor/` — Arduino 2, sensore etanolo (implementato).
-  - `partybox-ard/nfcscanner/` — Arduino 1, lettore NFC (solo scheletro).
-  - `include/config.h` (WiFi, broker) è ignorato da git: dopo un clone copiare `include/config.example.h`
-    in `include/config.h` e inserire i valori reali.
+  - `partybox-ard/ethsensor/` — Arduino 2, sensore etanolo (implementato col protocollo vecchio, da migrare).
+    **Specifiche: `ethsensor/ETH_SPECS.md`**.
+  - `partybox-ard/nfcscanner/` — Arduino 1, lettore NFC con display OLED (solo scheletro).
+    **Specifiche: `nfcscanner/NFC_SPECS.md`**.
+  - Stati, segnali LED (logici: colore + pattern) e contratto comuni: PROJECT_SPECS §4–5. Lettore NFC,
+    OLED e LED non sono ancora noti: nelle specifiche sono "DA COMPILARE"; le voci `[proposal]` sono da
+    confermare; le 🆕 sono aggiunte al contratto per il display di A1 non ancora fatte in BE e simulatori.
+  - `include/config.h` (WiFi, broker, client id, topic, tempi, pin) è ignorato da git: dopo un clone
+    copiare `include/config.example.h` in `include/config.h` e inserire i valori reali.
 - `partybox-be/` — backend. **Prima di lavorarci leggere `partybox-be/BACKEND_SPECS.md`**: architettura,
   regole di layering controller/service/repository, exception handling e piano a capitoli. Si implementa
   un capitolo alla volta; aggiornare la tabella "Stato dei capitoli" quando un capitolo è chiuso.
@@ -58,10 +63,11 @@ La storia dei vecchi repo separati è conservata sotto ogni sottocartella (`git 
       tabellone (viola, Poppins, celle inclinate, oro); il tabellone mostra il nuovo primo solo 2 s dopo,
       quando l'annuncio copre già lo schermo (`HOLD_MS` in `LeaderboardPage.tsx`); tasto `T` per provarlo.
     - `/dashboard` (tab Monitor) e `/dashboard/users` (tab Utenti: modifica ed eliminazione utenti, reset di
-      misure e registrazioni con conferma a doppio click) — portatile dell'operatore, tema Ayu Dark (palette ufficiale di ayu-colors, `styles/dashboard.css`): pannello grande "Stato del sistema"
+      misure e registrazioni con conferma a doppio click) — portatile dell'operatore, stesso stile del tabellone in versione contenuta (viola, Poppins,
+      celle inclinate con gradino, oro; `styles/dashboard.css`, sfondi inclinati via `::before`): pannello grande "Stato del sistema"
       colorato come il LED (verde pronto, blu registrazione, giallo misura), registrazione utenti, monitor
       degli Arduino (presenza, stato comandato, LED teorico, ultimo evento), log registrazioni e misure
-      (storico da `GET /api/activity` + eventi live, `hooks/useActivity.ts`), classifica compatta.
+      (storico da `GET /api/activity` + eventi live, `hooks/useActivity.ts`), classifica compatta come mini tabellone.
   - In Docker: `Dockerfile` (build Vite + nginx, `VITE_API_URL` come build arg) e `nginx.conf` (fallback SPA).
     Il container `partybox-frontend` usa la porta 5173 come il dev server: non avviarli insieme.
   - Comandi: `npm run dev` (http://localhost:5173: il CORS del BE accetta qualsiasi host sulla 5173) · `npm run build`

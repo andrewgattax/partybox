@@ -104,7 +104,7 @@ class MeasurementServiceTests {
 
         @Test
         void raceOnBeginIsTreatedAsBusy() {
-            when(stateService.current()).thenReturn(SystemState.idle(), SystemState.signup(UUID.randomUUID(), NOW));
+            when(stateService.current()).thenReturn(SystemState.idle(), SystemState.signup(UUID.randomUUID(), "Mario Rossi", NOW));
             when(userService.findByCard("04A1B2C3")).thenReturn(Optional.of(MARIO));
             when(stateService.beginMeasurement(42, "Mario Rossi")).thenThrow(new SystemBusyException("occupato"));
 
@@ -228,7 +228,7 @@ class MeasurementServiceTests {
 
         @Test
         void otherTransitionsAreIgnored() {
-            SystemState signup = SystemState.signup(UUID.randomUUID(), NOW);
+            SystemState signup = SystemState.signup(UUID.randomUUID(), "Mario Rossi", NOW);
             service.onStateChanged(new SystemStateChangedEvent(signup, SystemState.idle(), Reason.EXPIRED));
             service.onStateChanged(new SystemStateChangedEvent(MEASURING_MARIO, SystemState.idle(), Reason.COMPLETED));
             service.onStateChanged(new SystemStateChangedEvent(SystemState.idle(), MEASURING_MARIO, Reason.STARTED));

@@ -45,32 +45,32 @@ class DeviceStatusListenerTests {
     }
 
     @Test
-    void signupLightsReaderWithCountdownRoundedUp() {
-        when(stateService.current()).thenReturn(SystemState.signup(REQUEST_ID, NOW.plusMillis(29_400)));
+    void signupLightsReaderWithCountdownRoundedUpAndName() {
+        when(stateService.current()).thenReturn(SystemState.signup(REQUEST_ID, "Mario Rossi", NOW.plusMillis(29_400)));
 
         listener.publishCurrentState();
 
-        verify(publisher).publishNfcStatus(NfcStatusMessage.signup(REQUEST_ID, 30));
+        verify(publisher).publishNfcStatus(NfcStatusMessage.signup(REQUEST_ID, 30, "Mario Rossi"));
         verify(publisher).publishSensorStatus(SensorStatusMessage.idle());
     }
 
     @Test
     void signupAlreadyPastExpiryShowsZero() {
-        when(stateService.current()).thenReturn(SystemState.signup(REQUEST_ID, NOW.minusSeconds(1)));
+        when(stateService.current()).thenReturn(SystemState.signup(REQUEST_ID, "Mario Rossi", NOW.minusSeconds(1)));
 
         listener.publishCurrentState();
 
-        verify(publisher).publishNfcStatus(NfcStatusMessage.signup(REQUEST_ID, 0));
+        verify(publisher).publishNfcStatus(NfcStatusMessage.signup(REQUEST_ID, 0, "Mario Rossi"));
     }
 
     @Test
-    void measuringMakesReaderBusyAndShowsUserOnSensor() {
+    void measuringMakesReaderBusyAndShowsUserOnBothDevices() {
         when(stateService.current())
                 .thenReturn(SystemState.measuring(REQUEST_ID, 42, "Mario Rossi", NOW.plusSeconds(15)));
 
         listener.publishCurrentState();
 
-        verify(publisher).publishNfcStatus(NfcStatusMessage.busy());
+        verify(publisher).publishNfcStatus(NfcStatusMessage.busy(42, "Mario Rossi"));
         verify(publisher).publishSensorStatus(SensorStatusMessage.measuring(42, "Mario Rossi"));
     }
 

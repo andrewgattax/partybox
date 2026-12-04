@@ -1,10 +1,13 @@
-// LED RGB "teorico" di un Arduino: un colore di base (dallo stato) più flash temporanei (feedback).
-// Ogni cambio viene loggato con il colore, così si vede cosa mostrerebbe la scheda reale.
+// LED "teorico" di un Arduino: un segnale di base (dallo stato) più esiti temporanei (feedback).
+// Segnali e pattern come in PROJECT_SPECS.md §4.5. Ogni cambio viene loggato con il colore,
+// così si vede cosa mostrerebbe la scheda reale.
 
 const useColor = process.stdout.isTTY && !process.env.NO_COLOR;
 
 export const COLORS = {
   off: { name: 'SPENTO', ansi: '90', dot: '○' },
+  white: { name: 'BIANCO', ansi: '97', dot: '●' },
+  purple: { name: 'VIOLA', ansi: '35', dot: '●' },
   green: { name: 'VERDE', ansi: '32', dot: '●' },
   yellow: { name: 'GIALLO', ansi: '33', dot: '●' },
   blue: { name: 'BLU', ansi: '34', dot: '●' },
@@ -14,8 +17,8 @@ export const COLORS = {
 
 export const MODES = {
   steady: 'fisso',
-  blink: 'lampeggiante',
-  fast: 'lampeggio veloce',
+  slow: 'lento (1 Hz)',
+  fast: 'veloce (4 Hz)',
 };
 
 export function describe(color, mode) {

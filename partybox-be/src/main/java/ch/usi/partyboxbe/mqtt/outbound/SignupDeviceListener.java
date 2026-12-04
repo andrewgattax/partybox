@@ -1,6 +1,7 @@
 package ch.usi.partyboxbe.mqtt.outbound;
 
 import ch.usi.partyboxbe.dto.mqtt.NfcFeedbackMessage;
+import ch.usi.partyboxbe.event.SignupCancelledEvent;
 import ch.usi.partyboxbe.event.SignupCompletedEvent;
 import ch.usi.partyboxbe.event.SignupExpiredEvent;
 import ch.usi.partyboxbe.event.SignupFailedEvent;
@@ -17,7 +18,7 @@ public class SignupDeviceListener {
 
     @EventListener
     public void onCompleted(SignupCompletedEvent event) {
-        publisher.publishNfcFeedback(NfcFeedbackMessage.ok(event.user().fullName()));
+        publisher.publishNfcFeedback(NfcFeedbackMessage.registered(event.user().fullName()));
     }
 
     @EventListener
@@ -27,6 +28,11 @@ public class SignupDeviceListener {
                 event.reason() == SignupFailedEvent.Reason.ALREADY_REGISTERED
                         ? NfcFeedbackMessage.Reason.ALREADY_REGISTERED
                         : NfcFeedbackMessage.Reason.ERROR));
+    }
+
+    @EventListener
+    public void onCancelled(SignupCancelledEvent event) {
+        publisher.publishNfcFeedback(NfcFeedbackMessage.cancelled());
     }
 
     @EventListener

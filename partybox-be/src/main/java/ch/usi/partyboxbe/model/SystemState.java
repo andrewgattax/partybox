@@ -5,8 +5,9 @@ import java.util.UUID;
 
 /**
  * Stato corrente del sistema, immutabile. In {@code IDLE} tutti gli altri campi sono null;
- * in {@code SIGNUP} e {@code MEASURING} ci sono {@code requestId} ed {@code expiresAt};
- * in {@code MEASURING} anche l'utente ({@code userId}, {@code userName} per i display).
+ * in {@code SIGNUP} e {@code MEASURING} ci sono {@code requestId}, {@code expiresAt} e {@code userName}
+ * (per il display di A1: chi si sta registrando o chi sta soffiando); in {@code MEASURING} anche
+ * {@code userId}.
  */
 public record SystemState(Phase phase, UUID requestId, Long userId, String userName, Instant expiresAt) {
 
@@ -16,8 +17,8 @@ public record SystemState(Phase phase, UUID requestId, Long userId, String userN
         return IDLE;
     }
 
-    public static SystemState signup(UUID requestId, Instant expiresAt) {
-        return new SystemState(Phase.SIGNUP, requestId, null, null, expiresAt);
+    public static SystemState signup(UUID requestId, String userName, Instant expiresAt) {
+        return new SystemState(Phase.SIGNUP, requestId, null, userName, expiresAt);
     }
 
     public static SystemState measuring(UUID requestId, long userId, String userName, Instant expiresAt) {

@@ -104,7 +104,7 @@ class MqttIntegrationTests {
         String topic = props.topics().nfcStatus();
         UUID requestId = UUID.randomUUID();
         try {
-            publisher.publishNfcStatus(NfcStatusMessage.signup(requestId, 30));
+            publisher.publishNfcStatus(NfcStatusMessage.signup(requestId, 30, "Mario Rossi"));
             Thread.sleep(500); // publish asincrono
 
             // simula un Arduino che si iscrive dopo (es. al riavvio)
@@ -165,7 +165,7 @@ class MqttIntegrationTests {
 
         SystemState measuring = stateService.beginMeasurement(42, "Mario Rossi");
         try {
-            assertThat(nfc.poll(5, TimeUnit.SECONDS)).isEqualTo("{\"state\":\"BUSY\"}");
+            assertThat(nfc.poll(5, TimeUnit.SECONDS)).isEqualTo("{\"state\":\"BUSY\",\"user_id\":42,\"name\":\"Mario Rossi\"}");
             assertThat(sensor.poll(5, TimeUnit.SECONDS))
                     .isEqualTo("{\"state\":\"MEASURING\",\"user_id\":42,\"name\":\"Mario Rossi\"}");
         } finally {

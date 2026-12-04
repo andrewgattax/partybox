@@ -63,8 +63,8 @@ public class SystemStateService {
      *
      * @throws SystemBusyException se il sistema non è IDLE
      */
-    public SystemState beginSignup() {
-        return begin(id -> SystemState.signup(id, expiry(props.signup().timeout())), "registrazione");
+    public SystemState beginSignup(String userName) {
+        return begin(id -> SystemState.signup(id, userName, expiry(props.signup().timeout())), "registrazione");
     }
 
     /**

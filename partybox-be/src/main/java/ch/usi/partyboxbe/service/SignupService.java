@@ -49,7 +49,7 @@ public class SignupService {
      */
     public SignupTicket start(String firstName, String lastName) {
         synchronized (lock) {
-            SystemState state = stateService.beginSignup();
+            SystemState state = stateService.beginSignup(firstName + " " + lastName);
             pending.put(state.requestId(), new PendingSignup(firstName, lastName));
             log.info("[SIGNUP] Avviato per {} {} (richiesta {})", firstName, lastName, state.requestId());
             return new SignupTicket(state.requestId(), state.expiresAt());

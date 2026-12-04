@@ -33,13 +33,14 @@ let fixedValue = null;   // valore forzato con "value <mV>"
 let mode = 'normal';     // normal | noreply | invalid | slow
 
 // ---- LED ----
-// disconnesso → ROSSO lampeggiante · warm-up → GIALLO lampeggiante · misura in corso → BLU lampeggiante
+// PROJECT_SPECS §4.5: disconnesso → ROSSO veloce · warm-up → VIOLA lento · attesa status → GIALLO lento
+// IDLE → VERDE fisso · MEASURING → BLU fisso · campionamento → BLU veloce
 // MEASURING dal BE → BLU fisso ("soffia!") · IDLE → VERDE fisso
 function refreshLed() {
-  if (!connected) return led.set('red', 'blink', 'nessuna connessione al broker');
-  if (measuring) return led.set('blue', 'blink', `campionamento in corso (${measuring.label})`);
-  if (warming) return led.set('yellow', 'blink', 'riscaldamento del sensore');
-  if (!status) return led.set('yellow', 'steady', 'connesso, in attesa dello status dal backend');
+  if (!connected) return led.set('red', 'fast', 'nessuna connessione al broker');
+  if (warming) return led.set('purple', 'slow', 'riscaldamento del sensore');
+  if (measuring) return led.set('blue', 'fast', `campionamento in corso (${measuring.label})`);
+  if (!status) return led.set('yellow', 'slow', 'connesso, in attesa dello status dal backend');
   switch (status.state) {
     case 'IDLE': return led.set('green', 'steady', 'pronto');
     case 'MEASURING': return led.set('blue', 'steady', `${status.name ?? 'utente ' + status.user_id}: soffia!`);
@@ -56,9 +57,13 @@ function onStatus(next) {
     refreshLed();
     return;
   }
-  log.info(`Stato ${bold(prev)} → ${bold(next.state)}${next.name ? ` (${next.name})` : ''}`);
-  if (next.state === 'MEASURING') log.info(`Display: "${next.name ?? ''} — soffia nel boccaglio"`);
-  if (next.state === 'IDLE') log.info('Display: "Pronto"');
+  log.info(`Stato ${bold(prev)} → ${bold(next.state)}${next.name ? ` (${next.name}: soffia!)` : ''}`);
+  if (next.state === 'IDLE' && measuring) {
+    // il BE è già andato in timeout o ha chiuso la misura: interrompere senza pubblicare (ETH_SPECS 6.2)
+    clearInterval(measuring.timer);
+    log.warn(`Status IDLE durante il campionamento: misura ${measuring.requestId} interrotta, nessun risultato`);
+    measuring = null;
+  }
   refreshLed();
 }
 
@@ -72,7 +77,11 @@ function onRequest(req) {
     log.warn(`Misura già in corso (richiesta ${measuring.requestId}), richiesta ${req.request_id} ignorata`);
     return;
   }
-  if (warming) log.warn('Sensore ancora in riscaldamento: il valore non è affidabile');
+  if (warming) {
+    // ETH_SPECS 6.3: ignorata, il BE andrà in timeout e la dashboard mostrerà la misura fallita
+    log.warn(`Sensore ancora in riscaldamento: richiesta ${req.request_id} ignorata`);
+    return;
+  }
 
   const durationMs = (mode === 'slow' ? 20 : Number(opts.duration)) * 1000;
   const peak = fixedValue ?? randomPeak();
@@ -127,6 +136,7 @@ function finish() {
   }
   const sent = device.publish(TOPICS.measureResult, { user_id: m.userId, request_id: m.requestId, value_mv: value });
   if (sent) led.flash('green', 'fast', `risultato inviato: ${value} mV`);
+  else led.flash('red', 'steady', 'pubblicazione del risultato fallita');
   refreshLed(); // durante il flash aggiorna solo il colore a cui tornare
 }
 

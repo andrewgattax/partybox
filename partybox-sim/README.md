@@ -21,27 +21,33 @@ Serve il broker di `../compose.yaml` e, per avere risposte, il backend avviato.
 ## A1 — lettore NFC (`nfc-reader.js`)
 
 Segue lo status retained `alcolbox/nfc/status`. Allo scan pubblica su `nfc/scan` (IDLE o BUSY:
-il BE risponde `BUSY`) oppure su `nfc/signup` con il `request_id` (SIGNUP).
+il BE risponde `BUSY`) oppure su `nfc/signup` con il `request_id` (SIGNUP); senza connessione o
+senza status la card è ignorata. Il display OLED è loggato come `OLED <schermata> │ …`, con i
+codici di [`NFC_SPECS.md`](../partybox-ard/nfcscanner/NFC_SPECS.md) §7.
 
 Comandi: `scan [uid]` · `<uid>` (una riga qualsiasi è uno scan) · `random` (card sconosciuta) ·
 `cards` · `status` · `help` · `quit`.
 
-| Situazione | LED |
-|------------|-----|
-| Nessuna connessione al broker | 🔴 ROSSO lampeggiante |
-| Connesso, status non ancora ricevuto | 🟡 GIALLO lampeggiante |
-| `IDLE` — pronto per il login | 🟢 VERDE fisso |
-| `SIGNUP` — avvicina la card da registrare (countdown sul display) | 🔵 BLU lampeggiante |
-| `BUSY` — misura in corso | 🟡 GIALLO fisso |
-| Feedback `OK` (nome sul display) | 🟢 VERDE lampeggio veloce, 1.5 s |
-| Feedback `ERROR` (`card_unknown`, `already_registered`, `expired`, `error`) | 🔴 ROSSO fisso, 1.5 s |
-| Feedback `BUSY` | 🟠 ARANCIONE lampeggio veloce, 1.5 s |
+| Situazione | LED | Display |
+|------------|-----|---------|
+| Nessuna connessione al broker | 🔴 ROSSO veloce | — |
+| Connesso, status non ancora ricevuto | 🟡 GIALLO lento | — |
+| `IDLE` — pronto per il login | 🟢 VERDE fisso | `S-IDLE` |
+| `SIGNUP` — avvicina la card da registrare | 🔵 BLU lento | `S-SIGNUP`: nome e countdown |
+| `BUSY` — misura in corso | 🟡 GIALLO fisso | `S-MEASURING`: nome |
+| Feedback `OK` (login) | 🟢 VERDE veloce, 1.5 s | `S-MEASURING`: nome |
+| Feedback `REGISTERED` | 🟢 VERDE veloce, 1.5 s | `S-REGISTERED`: nome |
+| Feedback `CANCELLED` | nessun esito | `S-CANCELLED`: nome |
+| Feedback `MEASURED` | 🟢 VERDE veloce, 1.5 s | `S-RESULT`: nome e mg/l |
+| Feedback `ERROR` (`card_unknown`, `already_registered`, `expired`, `measure_failed`, `error`) | 🔴 ROSSO fisso, 1.5 s | schermata dell'errore |
+| Feedback `BUSY` | 🟠 ARANCIONE veloce, 1.5 s | `S-BUSY` |
 
 ## A2 — etilometro (`ethanol-sensor.js`)
 
 Come il firmware di `partybox-ard/ethsensor`: su `alcolbox/measure/request` misura per 3 s (campione
 ogni 100 ms, media mobile su 8, massimo), poi pubblica `alcolbox/measure/result`. Una richiesta
-durante una misura viene ignorata. Il picco è casuale, oppure fissato con `value`.
+durante una misura o durante il riscaldamento viene ignorata; uno status `IDLE` durante il
+campionamento lo interrompe senza risultato ([`ETH_SPECS.md`](../partybox-ard/ethsensor/ETH_SPECS.md)). Il picco è casuale, oppure fissato con `value`.
 
 Comandi: `value <mV>` · `random` · `mode normal|noreply|invalid|slow` · `status` · `help` · `quit`.
 
@@ -54,12 +60,13 @@ Comandi: `value <mV>` · `random` · `mode normal|noreply|invalid|slow` · `stat
 
 | Situazione | LED |
 |------------|-----|
-| Nessuna connessione al broker | 🔴 ROSSO lampeggiante |
-| Riscaldamento del sensore | 🟡 GIALLO lampeggiante |
-| Connesso, status non ancora ricevuto | 🟡 GIALLO fisso |
+| Nessuna connessione al broker | 🔴 ROSSO veloce |
+| Riscaldamento del sensore | 🟣 VIOLA lento |
+| Connesso, status non ancora ricevuto | 🟡 GIALLO lento |
 | `IDLE` | 🟢 VERDE fisso |
-| `MEASURING` — "Nome Cognome: soffia!" sul display | 🔵 BLU fisso |
-| Campionamento in corso | 🔵 BLU lampeggiante |
-| Risultato inviato | 🟢 VERDE lampeggio veloce, 1.5 s |
+| `MEASURING` — "Nome Cognome: soffia!" | 🔵 BLU fisso |
+| Campionamento in corso | 🔵 BLU veloce |
+| Risultato inviato | 🟢 VERDE veloce, 1.5 s |
+| Pubblicazione fallita | 🔴 ROSSO fisso, 1.5 s |
 
-I colori sono una proposta per il firmware reale (un LED RGB per scheda).
+Segnali e pattern (lento 1 Hz, veloce 4 Hz) come in [`PROJECT_SPECS.md`](../PROJECT_SPECS.md) §4.5.
