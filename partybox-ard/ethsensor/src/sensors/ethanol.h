@@ -41,7 +41,9 @@ bool baselineRunning();
 bool blowRunning();
 
 uint32_t baselineMv();  // ultima linea di base calcolata
+uint32_t lastMv();      // ultimo campione grezzo (prima della media)
 uint32_t averageMv();   // media mobile corrente (soffio)
+uint32_t thresholdMv(); // soffio: soglia assoluta in uso
 bool aboveThreshold();  // soffio: media sopra soglia all'ultimo campione
 unsigned long blowElapsedMs();  // soffio: da quanto la media è sopra soglia di fila (0 se sotto)
 uint32_t blowMaxMv();   // soffio: massimo della media durante il soffio in corso / completato

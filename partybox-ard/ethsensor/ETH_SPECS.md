@@ -337,7 +337,17 @@ WiFi; in `MEASURING` media corrente e soglia in mV (`812/360 mV`), utili per tar
 
 Log a `SERIAL_BAUD`, una riga per evento con prefisso del modulo: `[WIFI]`, `[MQTT]`, `[ETH]`
 (sensore: linea di base, soglia, sopra/sotto soglia, risultato), `[APP]` (cambi di stato:
-`IDLE -> MEASURING`), `[UI]`. Ogni messaggio MQTT ricevuto o pubblicato va loggato con topic e payload
+`IDLE -> MEASURING`), `[UI]`.
+
+Durante il campionamento di `MEASURING`, una riga `[ETH]` a ogni campione (ogni `SAMPLE_INTERVAL_MS`)
+per tarare `BLOW_THRESHOLD_MV`: valore grezzo, media mobile, linea di base, soglia totale (linea di
+base + `BLOW_THRESHOLD_MV`), quanto manca per superarla (o di quanto la si supera), avanzamento del
+soffio e secondi rimasti:
+
+```
+[ETH] raw  298 mV | media  281 mV | base  172 mV | soglia  322 mV (+150) | mancano 42 mV | soffio 0.0/3.0 s | 27 s
+[ETH] raw  415 mV | media  398 mV | base  172 mV | soglia  322 mV (+150) | sopra di 76 mV | soffio 1.2/3.0 s | 25 s
+``` Ogni messaggio MQTT ricevuto o pubblicato va loggato con topic e payload
 (`[MQTT] <- …`, `[MQTT] -> …`). Mai le credenziali WiFi.
 
 Comandi (una parola per riga, invio): `status` (stato, schermata, WiFi con IP e RSSI, broker, colore del

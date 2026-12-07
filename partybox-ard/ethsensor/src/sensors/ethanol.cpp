@@ -23,6 +23,7 @@ uint32_t samples[MAX_WINDOW];
 uint8_t sampleIndex = 0;
 uint8_t sampleCount = 0;
 uint32_t avgMv = 0;
+uint32_t rawMv = 0;
 
 // Linea di base
 uint8_t baselineTarget = 0;
@@ -105,6 +106,7 @@ Event update() {
 
   uint32_t mv;
   if (!readMv(mv)) return Event::NONE;
+  rawMv = mv;
 
   if (mode == Mode::BASELINE) {
     baselineSum += mv;
@@ -152,6 +154,14 @@ bool blowRunning() {
 
 uint32_t baselineMv() {
   return baseline;
+}
+
+uint32_t lastMv() {
+  return rawMv;
+}
+
+uint32_t thresholdMv() {
+  return threshold;
 }
 
 uint32_t averageMv() {

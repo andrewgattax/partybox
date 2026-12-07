@@ -219,7 +219,7 @@ ScreenData currentScreen() {
       const unsigned long elapsed = now - bootAt;
       d.screen = Screen::WARMUP;
       d.number = secondsLeft(WARMUP_MS, elapsed);
-      d.bar = elapsed >= WARMUP_MS ? 100 : (int)(elapsed / (WARMUP_MS / 100));
+      d.bar = elapsed >= WARMUP_MS ? 100 : (int)((uint64_t)elapsed * 100 / WARMUP_MS);
       if (elapsed >= WARMUP_MS) d.text = "Linea di base...";
       return d;
     }
@@ -384,6 +384,28 @@ void startMeasure(long userId, const String& requestId, const String& name, long
   Serial.println(" mV");
 }
 
+// Debug sul seriale a ogni campione durante la misura: valore grezzo, media, linea di base, soglia e
+// quanto manca per superarla (o di quanto la si supera), avanzamento del soffio e secondi rimasti.
+void logSample() {
+  const uint32_t avg = ethanol::averageMv();
+  const uint32_t thr = measure.thresholdMv;
+  char gap[32];
+  if (avg > thr) {
+    snprintf(gap, sizeof(gap), "sopra di %lu mV", (unsigned long)(avg - thr));
+  } else {
+    snprintf(gap, sizeof(gap), "mancano %lu mV", (unsigned long)(thr - avg + 1));
+  }
+  char line[160];
+  snprintf(line, sizeof(line),
+           "[ETH] raw %4lu mV | media %4lu mV | base %4lu mV | soglia %4lu mV (+%lu) | %s | soffio %lu.%lu/%lu.%lu s | %d s",
+           (unsigned long)ethanol::lastMv(), (unsigned long)avg, (unsigned long)(hasBaseline ? baselineMv : 0),
+           (unsigned long)thr, (unsigned long)BLOW_THRESHOLD_MV, gap,
+           ethanol::blowElapsedMs() / 1000, (ethanol::blowElapsedMs() % 1000) / 100,
+           BLOW_TIME_MS / 1000, (BLOW_TIME_MS % 1000) / 100,
+           secondsLeft(measure.timeoutMs, millis() - measure.startedAt));
+  Serial.println(line);
+}
+
 void updateSensor() {
   const unsigned long now = millis();
 
@@ -404,6 +426,7 @@ void updateSensor() {
       break;
     case ethanol::Event::SAMPLE:
       if (measure.active && measure.phase == Phase::SAMPLING) {
+        logSample();
         const bool above = ethanol::aboveThreshold();
         if (above != measure.above) {
           measure.above = above;
@@ -425,7 +448,10 @@ void updateSensor() {
       }
       break;
     case ethanol::Event::BLOW_DONE:
-      if (measure.active && measure.phase == Phase::SAMPLING) publishResult();
+      if (measure.active && measure.phase == Phase::SAMPLING) {
+        logSample();
+        publishResult();
+      }
       break;
   }
 }
