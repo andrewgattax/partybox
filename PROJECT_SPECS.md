@@ -61,14 +61,19 @@ eventualmente REST). Solo il BE accede al DB.
      feedback `ERROR` `sensor_not_ready` ad A1 e `measure_failed` (`sensor_not_ready`) al FE.
      Se il BE non ha mai ricevuto la presenza di A2 (firmware che non la pubblica) la misura parte.
 4. BE passa a `MEASURING`: status `BUSY` ad A1, status `MEASURING` ad A2,
-   feedback `OK` (con nome) ad A1. Poi pubblica il comando di misura con l'`user_id`.
-5. **A2** riceve il comando, fa un conto alla rovescia di 3 s, poi misura il soffio (non
-   bloccante, al massimo 8 s, valore max) e legge la linea di base in aria pulita (ETH_SPECS).
-6. A2 pubblica la misura completata con `user_id` (e `baseline_mv`).
+   feedback `OK` (con nome) ad A1. Poi pubblica il comando di misura con `user_id`, nome e
+   secondi a disposizione (`expires_in_s`, pari al timeout misura del BE, 30 s).
+5. **A2** riceve il comando e fa partire lo stesso timeout anche in locale (il valore arriva dal BE,
+   che resta l'unica fonte di verità). L'utente deve soffiare **di fila** per `BLOW_TIME_MS`: il
+   soffio c'è quando la media mobile del sensore supera linea di base + `BLOW_THRESHOLD_MV` (ETH_SPECS).
+6. Soffio completato: A2 pubblica il valore massimo con `user_id` (e `baseline_mv`).
+   **Nessun soffio completo entro il timeout: A2 non pubblica nulla** e la misura fallisce per timeout.
 7. BE salva la misura su DB, ricalcola la leaderboard, riporta A1 e A2 a `IDLE` e manda
-   ad A1 il feedback `MEASURED` con nome, mg/l e posizione in classifica (`rank`) per il display.
+   ad A1 il feedback `MEASURED` con nome, mg/l e posizione in classifica (`rank`) per il display,
+   e ad A2 il feedback `MEASURED` (3 lampi verdi).
    Se il risultato non arriva entro il timeout misura, il BE torna comunque a
-   `IDLE`, manda `measure_failed` al FE e il feedback `ERROR` `measure_failed` ad A1.
+   `IDLE`, manda `measure_failed` al FE e il feedback `ERROR` `measure_failed` ad A1 e ad A2
+   (3 lampi rossi su entrambi).
 8. BE invia la leaderboard aggiornata via WebSocket.
 9. **FE** aggiorna la leaderboard.
 
@@ -121,7 +126,7 @@ Il dettaglio di ogni scheda (eventi, casi limite, display) è in
 |-------|-------------|-------------|
 | `IDLE` | Pronto: uno scan su `nfc/scan` avvia una misura | → `SIGNUP` (POST signup), → `MEASURING` (login ok) |
 | `SIGNUP` | In attesa dello scan di una card da registrare | → `IDLE` (card registrata, errore, timeout o annullamento) |
-| `MEASURING` | Misura in corso su A2 per un utente | → `IDLE` (risultato ricevuto o timeout misura, 15 s) |
+| `MEASURING` | Misura in corso su A2 per un utente | → `IDLE` (risultato ricevuto o timeout misura, `partybox.measurement.timeout`, 30 s) |
 
 Uno scan su `nfc/scan` ricevuto mentre il BE non è `IDLE` viene ignorato, e il
 BE manda un feedback `BUSY` ad A1.
@@ -178,12 +183,10 @@ status del BE: senza broker lo status ricevuto può essere vecchio.
 | `IDLE` | ✓ | ✓ | Status `IDLE` |
 | `SIGNUP` | ✓ | | Status `SIGNUP` (countdown da `expires_in_s`) |
 | `BUSY` | ✓ | | Status `BUSY`: misura in corso su A2 |
-| `MEASURING` | | ✓ | Status `MEASURING`: in attesa del comando, l'utente si prepara a soffiare |
-| `COUNTDOWN` | | ✓ | `measure/request` ricevuto: conto alla rovescia "3, 2, 1, soffia!" (`COUNTDOWN_MS`) |
-| `SAMPLING` | | ✓ | Campionamento del soffio, al massimo `MEASURE_MAX_MS` |
+| `MEASURING` | | ✓ | `measure/request` ricevuto: in attesa del soffio, con il timeout che scorre (`expires_in_s`). Due fasi: sotto soglia e sopra soglia (soffio in corso) |
 
 Sopra lo stato locale possono comparire per poco tempo i **segnali di esito** (feedback
-per A1, esito della misura per A2), poi si torna al segnale dello stato.
+del BE, su `nfc/feedback` per A1 e su `sensor/feedback` per A2), poi si torna al segnale dello stato.
 
 ### 4.5 Segnali LED (tabella unica)
 
@@ -191,7 +194,8 @@ Ogni Arduino ha un LED RGB, pilotato in PWM dalla libreria condivisa `partybox-a
 (pin e hardware nella sezione "Hardware" di ogni `*_SPECS.md`). Il modello è volutamente semplice:
 
 - il LED **respira sempre**: oscilla dolcemente tra il 100% e il 60% della luminosità del colore
-  (`BREATH_PERIOD_MS`, 2 s). Non esistono pattern fisso/lento/veloce;
+  (`BREATH_PERIOD_MS`, 2 s). Non esistono pattern lento/veloce. **Unica eccezione**: A2 in
+  `MEASURING` ha il LED **fisso** (senza respiro), così il passaggio sotto/sopra soglia si vede subito;
 - uno **stato** ha un **colore**, e ogni stato della stessa scheda ha un colore diverso;
 - un **esito** è fatto di **3 lampi** veloci del suo colore (`BLINK_FAST_MS` = 125 ms acceso / 125 ms
   spento, 750 ms in tutto), poi il LED torna al colore dello stato. Nel firmware:
@@ -214,12 +218,13 @@ Colori disponibili (enum `LedColor`): ⚪ bianco, 🔴 rosso, 🟠 arancione, �
 | `IDLE` | 🟢 verde | 🟢 verde |
 | `SIGNUP` | 🔵 blu | — |
 | `BUSY` | 🟡 giallo | — |
-| `MEASURING` | — | 🟡 giallo |
-| `COUNTDOWN` | — | 🟡 giallo, con 3 lampi ⚪ bianchi a ogni secondo ("3, 2, 1") |
-| `SAMPLING` | — | 🔵 blu ("soffia!") |
+| `MEASURING`, sotto soglia | — | 🔵 blu **fisso** ("soffia") |
+| `MEASURING`, sopra soglia | — | 🟠 arancione **fisso** (soffio in corso) |
 
-Giallo = misura in corso, su entrambe le schede. Il blu ha un significato diverso sulle due schede
-(registrazione su A1, "soffia" su A2), ma le due schede sono in punti diversi e non si confondono.
+Su A2 il passaggio blu ↔ arancione è istantaneo, appena la media mobile passa sopra o sotto
+linea di base + `BLOW_THRESHOLD_MV`. Il blu ha un significato diverso sulle due schede
+(registrazione su A1, "soffia" su A2), e l'arancione fisso di A2 si distingue da quello di
+`MQTT_CONNECTING` perché non respira; le due schede sono in punti diversi e non si confondono.
 
 **Esiti** (3 lampi, poi il colore dello stato):
 
@@ -227,11 +232,10 @@ Giallo = misura in corso, su entrambe le schede. Il blu ha un significato divers
 |-------|----------|--------------|
 | Login accettato (`OK`) | 🟢 verde | — |
 | Card registrata (`REGISTERED`) | 🟢 verde | — |
-| Misura completata (`MEASURED`) | 🟢 verde | — |
-| Risultato pubblicato | — | 🟢 verde |
-| Errore (`ERROR`: card sconosciuta, già registrata, scaduto, misura fallita, sensore non pronto, server) | 🔴 rosso | — |
+| Misura completata (`MEASURED`) | 🟢 verde | 🟢 verde |
+| Errore (`ERROR`: card sconosciuta, già registrata, scaduto, misura fallita, sensore non pronto, server) | 🔴 rosso | 🔴 rosso (`measure_failed`) |
 | Nessuna risposta dal BE, card avvicinata senza connessione | 🔴 rosso | — |
-| Pubblicazione del risultato fallita | — | 🔴 rosso |
+| Misura finita senza esito dal BE entro `FEEDBACK_TIMEOUT_MS` (ETH_SPECS) | — | 🔴 rosso |
 | Sistema occupato (`BUSY`) | 🟠 arancione | — |
 | Signup annullato (`CANCELLED`) | nessun esito: torna al colore di `IDLE` | — |
 
@@ -241,7 +245,7 @@ Visto da fuori, nelle tre fasi del sistema (a regime, schede connesse):
 |-------------|----|----|
 | `IDLE` | 🟢 verde | 🟢 verde |
 | `SIGNUP` | 🔵 blu | 🟢 verde |
-| `MEASURING` | 🟡 giallo | 🟡 giallo, lampi ⚪ nel conto alla rovescia, poi 🔵 blu durante il campionamento |
+| `MEASURING` | 🟡 giallo | 🔵 blu fisso, 🟠 arancione fisso mentre si soffia; alla fine 3 lampi 🟢 (o 🔴) e torna 🟢 |
 
 ### 4.6 Display di A1
 
@@ -249,6 +253,13 @@ A1 ha un display OLED (Waveshare 1.5", 128×128, SSD1327, in SPI) per il debug d
 registrazione in corso (con nome), signup annullato o scaduto, login con misura in corso,
 misura completata con il valore, errori. Schermate e regole in NFC_SPECS. Per mostrarle A1
 riceve dal BE i nomi negli status (4.2) e gli esiti nei feedback (5).
+
+### 4.7 Display di A2
+
+A2 ha un display OLED SSD1306 (monocromatico, in I²C) che mostra l'avvio (connessione,
+riscaldamento), lo stato, chi si sta misurando con il timeout che scorre e l'esito della misura.
+Schermate e regole in ETH_SPECS. Nome e secondi a disposizione arrivano nel comando
+`measure/request`, l'esito nel feedback `sensor/feedback` (5).
 
 ## 5. Contratto MQTT
 
@@ -260,9 +271,10 @@ Payload in JSON. Prefisso topic `alcolbox/`.
 | `alcolbox/nfc/signup` | A1 → BE | no | `{"uid": "04A1B2C3D4", "request_id": "uuid"}` |
 | `alcolbox/nfc/status` | BE → A1 | **sì** | `{"state": "IDLE"}` · `{"state": "SIGNUP", "request_id": "uuid", "expires_in_s": 30, "name": "Mario Rossi"}` (ripubblicato ogni 5 s con i secondi rimasti) · `{"state": "BUSY", "user_id": 42, "name": "Mario Rossi"}` |
 | `alcolbox/nfc/feedback` | BE → A1 | no | Un esito, vedi la tabella sotto |
-| `alcolbox/measure/request` | BE → A2 | no | `{"user_id": 42, "request_id": "uuid"}` |
+| `alcolbox/measure/request` | BE → A2 | no | `{"user_id": 42, "request_id": "uuid", "name": "Mario Rossi", "expires_in_s": 30}` (`expires_in_s` = `partybox.measurement.timeout`) |
 | `alcolbox/measure/result` | A2 → BE | no | `{"user_id": 42, "request_id": "uuid", "value_mv": 1234, "baseline_mv": 210}` (`baseline_mv` facoltativo) |
 | `alcolbox/sensor/status` | BE → A2 | **sì** | `{"state": "IDLE"}` · `{"state": "MEASURING", "user_id": 42, "name": "Mario Rossi"}` |
+| `alcolbox/sensor/feedback` | BE → A2 | no | `{"result": "MEASURED", "name": "Mario Rossi", "mg_l": 0.69}` · `{"result": "ERROR", "reason": "measure_failed"}` |
 | `alcolbox/nfc/online` | A1 → BE | **sì** | `{"online": true}` · Last Will `{"online": false}` (vedi 4.3) |
 | `alcolbox/sensor/online` | A2 → BE | **sì** | `{"online": true, "ready": true}` · Last Will `{"online": false}` (vedi 4.3) |
 
@@ -277,12 +289,27 @@ Esiti su `alcolbox/nfc/feedback` (il campo `result` dice quale; gli altri campi 
 | `ERROR` | Esito negativo | `reason`: `card_unknown` (login con card non registrata) · `already_registered` (signup con card già usata) · `expired` (signup scaduto) · `measure_failed` (nessun risultato valido entro il timeout) · `sensor_not_ready` (login con A2 offline o in riscaldamento) · `error` (errore lato server) |
 | `BUSY` | Scan su `nfc/scan` mentre il sistema non è `IDLE` | — |
 
+Esiti su `alcolbox/sensor/feedback` (stesse regole: eventi non retained, uno per esito):
+
+| `result` | Quando | Altri campi |
+|----------|--------|-------------|
+| `MEASURED` | Misura salvata | `name`, `mg_l` (2 decimali) |
+| `ERROR` | Misura fallita: nessun risultato entro il timeout (anche perché l'utente non ha soffiato) o valore non valido | `reason`: `measure_failed` |
+
 Note:
 - A1 decide su quale topic pubblicare in base all'ultimo `nfc/status` ricevuto:
   `SIGNUP` → `nfc/signup`, `IDLE` e `BUSY` → `nfc/scan` (in `BUSY` il BE risponde
   con il feedback `BUSY`). Senza status ricevuto non pubblica nulla.
 - A2 accetta una sola misura alla volta. Un `request` ricevuto mentre misura
   viene ignorato.
+- Timeout della misura: lo decide il BE (`partybox.measurement.timeout`) e lo manda ad A2 in
+  `expires_in_s`. A2 lo usa per il display e per smettere di misurare, ma **non** chiude la misura
+  da solo: a timeout scaduto non pubblica nulla e aspetta lo status `IDLE` e il feedback `ERROR`
+  del BE. Così un A2 bloccato o spento non lascia il sistema in `MEASURING` (ci pensa il timeout del
+  BE) e un BE caduto non lascia A2 in `MEASURING` (A2 torna da solo a `IDLE` dopo il timeout più
+  `FEEDBACK_TIMEOUT_MS`, ETH_SPECS).
+- **Da implementare in BE e simulatori**: `name` ed `expires_in_s` in `measure/request`, il topic
+  `sensor/feedback` e il timeout misura a 30 s (oggi 15 s).
 - `request_id` permette al BE di scartare risultati e scan duplicati o scaduti.
 - Presenza (`*/online`): implementata nei simulatori (`partybox-sim/`) e nel firmware di A1; da aggiungere ad A2.
 - Topic e parametri di connessione dei firmware stanno in `<progetto>/include/config.h` (vedi 8).
@@ -291,7 +318,8 @@ Note:
   `Max Value: <mV>` sullo stesso topic. Va migrato al contratto sopra (ETH_SPECS).
 
 I nomi negli status e i feedback `REGISTERED`, `CANCELLED`, `MEASURED` e `ERROR measure_failed`
-esistono per il display di A1 (4.6).
+esistono per il display di A1 (4.6); nome, `expires_in_s` e `sensor/feedback` per il LED e il
+display di A2 (4.5, 4.7).
 
 Decisi con NFC_SPECS ed ETH_SPECS: `rank` in `MEASURED`; status `SIGNUP` ripubblicato ogni
 `partybox.signup.status-refresh` (5 s) con i secondi rimasti; `ready` nella presenza di A2 (anche nel

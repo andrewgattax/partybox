@@ -12,8 +12,10 @@ La storia dei vecchi repo separati è conservata sotto ogni sottocartella (`git 
 
 - `partybox-ard/` — firmware. Due progetti PlatformIO separati, entrambi per Portenta H7 (M7); i comandi
   `pio` vanno lanciati dentro il progetto (o con `-d`):
-  - `partybox-ard/ethsensor/` — Arduino 2, sensore etanolo (implementato col protocollo vecchio, da migrare).
-    **Specifiche: `ethsensor/ETH_SPECS.md`**.
+  - `partybox-ard/ethsensor/` — Arduino 2, sensore etanolo con LED RGB e display OLED SSD1306 128×64 in I²C
+    (implementato col protocollo vecchio, da migrare). Misura = soffio continuo di `BLOW_TIME_MS` sopra
+    linea di base + soglia; senza soffio non pubblica nulla. Timeout deciso dal BE (30 s, `expires_in_s` nel
+    comando), esito su `sensor/feedback` (da implementare in BE e simulatori). **Specifiche: `ethsensor/ETH_SPECS.md`**.
   - `partybox-ard/nfcscanner/` — Arduino 1, lettore NFC con LED e display OLED: firmware implementato secondo il
     contratto (MQTT con Last Will e presenza, macchina a stati, schermate, watchdog, comandi seriali `status`,
     `shutdown`, `restart`). Librerie solo di A1 in `nfcscanner/lib/` (`NfcReader`, `OledDisplay`). Provato sulla

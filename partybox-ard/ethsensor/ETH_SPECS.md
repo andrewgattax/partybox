@@ -2,33 +2,77 @@
 
 Specifiche del firmware di A2 (`partybox-ard/ethsensor/`). Stati, segnali LED e contratto
 MQTT vengono da [`PROJECT_SPECS.md`](../../PROJECT_SPECS.md) (sezioni 3, 4 e 5): questo file
-dice **come A2 reagisce** a ogni evento. Se cambia il contratto si aggiorna prima
-PROJECT_SPECS, poi questo file.
+dice **come A2 reagisce** a ogni evento, LED e display compresi. Se cambia il contratto si
+aggiorna prima PROJECT_SPECS, poi questo file.
 
 Legenda: **DA COMPILARE** = dipende dall'hardware, ancora sconosciuto.
 
 ## 1. Ruolo
 
-- Su comando del BE (`measure/request`) fa un conto alla rovescia, rileva il soffio, ne misura
-  l'etanolo e pubblica il valore massimo in mV (`measure/result`), con la linea di base in aria pulita.
+- Su comando del BE (`measure/request`) aspetta che l'utente soffi **di fila** per `BLOW_TIME_MS`,
+  ne misura l'etanolo e pubblica il valore massimo in mV (`measure/result`), con la linea di base
+  in aria pulita. Se l'utente non soffia abbastanza entro il timeout **non pubblica nulla**.
 - Dichiara al BE se il sensore è pronto (fine del riscaldamento), così i login non partono a vuoto.
-- Mostra con un LED il proprio stato: connessione, riscaldamento, pronto, misura.
-- Non conosce utenti né classifica: riceve `user_id` e `request_id` e li restituisce.
-  Conversione in mg/l, salvataggio e classifica li fa il BE.
+- Mostra con un LED il proprio stato (connessione, riscaldamento, pronto, misura) e l'esito della misura.
+- Mostra su un display OLED l'avvio, lo stato, chi si sta misurando con il timeout che scorre e
+  l'esito (debug per l'operatore e guida per chi soffia).
+- Non conosce utenti né classifica: riceve `user_id`, `request_id` e nome e restituisce i primi
+  due. Conversione in mg/l, salvataggio, classifica e **timeout della misura** li gestisce il BE.
 
 ## 2. Hardware
 
-| Componente | Modello | Interfaccia e pin | Note |
-|------------|---------|-------------------|------|
-| MCU | Arduino **Portenta H7**, core M7 | — | Framework Arduino (mbed), PlatformIO `portenta_h7_m7`, WiFi integrato |
-| Sensore etanolo | **DFRobot SEN0569** (Fermion MEMS EtOH) | Analogico su `A0`; VCC → +3V3, GND → GND | Alimentare a **3.3 V** (non 5 V). Warm-up > 5 min |
-| LED di stato | LED RGB (come A1) | PWM 8 bit, tre pin PWM DA COMPILARE (in `config.h`) | Libreria `StatusLed`, vedi sotto |
-| Indicatore del conto alla rovescia | DA COMPILARE (se presente: piccolo display o barra di LED) | DA COMPILARE | Mostra "3, 2, 1, soffia!" (6.3). Senza, basta il LED di stato |
+| Componente | Modello | Interfaccia e pin | Libreria |
+|------------|---------|-------------------|----------|
+| MCU | Arduino **Portenta H7**, core M7 | — | framework Arduino (mbed), PlatformIO `portenta_h7_m7`; WiFi integrato |
+| Sensore etanolo | **DFRobot SEN0569** (Fermion MEMS EtOH) | Analogico su `A0`; `VCC`→`3V3`, `GND`→`GND` | — (Alimentare a **3.3 V**, non 5 V. Warm-up > 5 min) |
+| LED di stato | LED RGB (come A1) | PWM 8 bit, tre pin PWM DA COMPILARE (in `config.h`) | `StatusLed`, condivisa in `../lib/` (2.1) |
+| Display OLED | Modulo OLED **SSD1306** monocromatico, 128×64 (0,96") — dimensione da confermare | **I²C**: `SDA`→`D11`, `SCL`→`D12`, `VCC`→`3V3`, `GND`→`GND`; indirizzo `0x3C` (2.2) | `olikraus/U8g2` in `lib_deps` |
 
-**LED**: come A1, un LED RGB in PWM pilotato dalla libreria condivisa `StatusLed`
-(`../lib/StatusLed/`): respira sempre, colori dall'enum `LedColor`, esiti come 3 lampi
-(`setColor(coloreStato, coloreEsito)`). Colori e valori RGB in PROJECT_SPECS 4.5 e in NFC_SPECS 2.
-Pin (in `config.h`): DA COMPILARE, servono tre pin PWM.
+Tutti i pin e gli indirizzi stanno in `include/config.h` (3), mai nel codice.
+
+### 2.1 LED di stato (`StatusLed`)
+
+Come A1: un LED RGB in PWM pilotato dalla libreria condivisa `StatusLed` (`../lib/StatusLed/`),
+colori dall'enum `LedColor`, esiti come 3 lampi (`setColor(coloreStato, coloreEsito)`). Colori e
+valori RGB in PROJECT_SPECS 4.5 e in NFC_SPECS 2.2.
+
+**Novità per A2**: in `MEASURING` il LED è **fisso** (senza respiro) e cambia colore **subito**
+quando il soffio passa sopra o sotto la soglia (6.4). `StatusLed` oggi respira sempre: va aggiunta
+un'opzione per il colore fisso, per esempio `setColor(colore, LedMode::STEADY)`, con queste regole:
+
+- il cambio di colore è immediato, senza dissolvenza e senza far ripartire nulla;
+- i 3 lampi di un esito funzionano come sempre; dopo i lampi il LED va al colore e al modo
+  (fisso o respiro) dell'ultima chiamata;
+- `setColor(colore)` senza modo torna al respiro (default), così A1 non cambia.
+
+### 2.2 Display OLED (SSD1306, I²C)
+
+Il modulo SSD1306 più comune è 128×64 con indirizzo I²C `0x3C` (alcuni `0x3D`, scelto con un
+ponticello sul retro). Se il modulo fosse 128×32 cambiano solo il costruttore di U8g2 e le bozze di 7.2.
+
+- **Bus**: `Wire` del Portenta (`D11` SDA, `D12` SCL, gli stessi del PN532 di A1). Il bus è solo
+  del display. Velocità `OLED_I2C_HZ` (400 kHz).
+- **Costo di un ridisegno**: il buffer intero è 1 KB (128×64 / 8) → a 400 kHz circa **25 ms**, con il
+  `loop()` fermo. Accettabile, ma si ridisegna solo quando serve (7.1): mai a ogni `loop()`.
+  Durante `MEASURING` il campionamento (un campione ogni `SAMPLE_INTERVAL_MS`, 100 ms) è guidato da
+  `millis()`, quindi un ridisegno ritarda al massimo un campione di 25 ms, senza perderlo.
+- **Libreria**: U8g2 con buffer intero:
+
+```cpp
+U8G2_SSD1306_128X64_NONAME_F_HW_I2C oled(U8G2_R0, U8X8_PIN_NONE);
+oled.setI2CAddress(OLED_I2C_ADDR << 1);  // U8g2 vuole l'indirizzo a 8 bit
+oled.setBusClock(OLED_I2C_HZ);
+oled.begin();             // false → init fallita (6.1: si continua senza display)
+oled.clearBuffer();
+oled.setFont(u8g2_font_6x10_tf);
+oled.drawStr(0, 10, "PARTYBOX ETH");
+oled.sendBuffer();
+oled.setContrast(...);    // luminosità 0–255, per l'anti burn-in (7.1)
+```
+
+- **Font**: `u8g2_font_6x10_tf` per il testo (21 caratteri × 6 righe), un font grande per i secondi
+  del timeout e per i mg/l (es. `u8g2_font_logisoso16_tn` / `logisoso24_tn`). I font `_tf` hanno le
+  lettere accentate.
 
 ## 3. Configurazione (`include/config.h`)
 
@@ -39,12 +83,13 @@ Si parte da `include/config.example.h` (versionato) e lo si copia in `include/co
 |--------|----------|
 | WiFi | `WIFI_SSID`, `WIFI_PASSWORD` |
 | MQTT | `MQTT_BROKER`, `MQTT_PORT`, `MQTT_CLIENT_ID` (unico sul broker), `MQTT_KEEPALIVE_S`, `MQTT_BUFFER_SIZE` |
-| Topic | `TOPIC_MEASURE_REQUEST`, `TOPIC_MEASURE_RESULT`, `TOPIC_SENSOR_STATUS`, `TOPIC_SENSOR_ONLINE` (già compilati, PROJECT_SPECS 5); `MQTT_TOPIC` è quello del protocollo vecchio, da togliere con la migrazione (8) |
-| Tempi | `RETRY_DELAY_MS`, `BLINK_FAST_MS` (lampi di un esito), `BREATH_PERIOD_MS`, `BREATH_MIN_PERCENT`, `WARMUP_MS`, `COUNTDOWN_MS`, `MEASURE_MAX_MS`, `WATCHDOG_TIMEOUT_MS`; `MEASURE_DURATION_MS` solo per il firmware attuale (finestra fissa, da togliere con la migrazione) |
-| Soffio | `BLOW_THRESHOLD_MV`, `BLOW_WAIT_MS`, `BLOW_END_DROP_PCT`, `BLOW_END_MS` (6.4) |
-| Linea di base | `BASELINE_INTERVAL_MS`, `BASELINE_SAMPLES` (6.5) |
-| Debug | `SERIAL_BAUD` |
-| Hardware | pin del LED: DA COMPILARE (commentati nel file). Il pin del sensore (`A0`) e i parametri di campionamento stanno in `src/sensors/ethanol.cpp` |
+| Topic | `TOPIC_MEASURE_REQUEST`, `TOPIC_MEASURE_RESULT`, `TOPIC_SENSOR_STATUS`, `TOPIC_SENSOR_FEEDBACK`, `TOPIC_SENSOR_ONLINE` (già compilati, PROJECT_SPECS 5); `MQTT_TOPIC` è quello del protocollo vecchio, da togliere con la migrazione (9) |
+| Tempi | `RETRY_DELAY_MS`, `BLINK_FAST_MS` (lampi di un esito), `BREATH_PERIOD_MS`, `BREATH_MIN_PERCENT`, `WARMUP_MS`, `MEASURE_TIMEOUT_FALLBACK_S` (6.3), `FEEDBACK_TIMEOUT_MS` (6.5), `WATCHDOG_TIMEOUT_MS`; `MEASURE_DURATION_MS` solo per il firmware attuale (finestra fissa, da togliere con la migrazione) |
+| Soffio | `SAMPLE_INTERVAL_MS`, `N_AVG_VALUE_SMOOTHING`, `BLOW_THRESHOLD_MV`, `BLOW_TIME_MS` (6.4) |
+| Linea di base | `BASELINE_INTERVAL_MS`, `BASELINE_SAMPLES` (6.6) |
+| Display | `DISPLAY_FEEDBACK_MS`, `DISPLAY_RESULT_MS`, `SCROLL_STEP_MS`, `OLED_DIM_AFTER_MS`, `OLED_SHIFT_EVERY_MS` (7) |
+| Debug | `SERIAL_BAUD`, `DEBUG_DISPLAY`, `FIRMWARE_VERSION` |
+| Hardware | `LED_PIN_R`, `LED_PIN_G`, `LED_PIN_B`, `LED_COMMON_ANODE`: DA COMPILARE (commentati nel file); `OLED_I2C_ADDR`, `OLED_I2C_HZ` (2.2). Il pin del sensore (`A0`) sta in `src/sensors/ethanol.cpp` |
 
 ## 4. Struttura del firmware
 
@@ -53,161 +98,276 @@ Esistente, da estendere (CLAUDE.md, "Convenzioni": niente `delay()` lunghi nel `
 | Modulo | Cosa fa |
 |--------|---------|
 | `src/net/` | WiFi e MQTT. Da rendere **non bloccanti** (oggi `connect()` cicla con `delay(RETRY_DELAY_MS)`) e da estendere con Last Will, presenza, più topic |
-| `src/sensors/ethanol` | Misura non bloccante (c'è già): `startMeasurement()`, `update()`, `maxValueMv()`. Da aggiungere `abort()`, il rilevamento del soffio (6.4) e la lettura della linea di base (6.5) |
-| `src/ui/led` | Nuovo: segnali logici → pin, esiti temporanei |
-| `src/app/` | Nuovo: macchina a stati (stato locale, status del BE, misura in corso) |
+| `src/sensors/ethanol` | Campionamento non bloccante (c'è già): un campione ogni `SAMPLE_INTERVAL_MS`, media mobile su `N_AVG_VALUE_SMOOTHING` campioni. Da aggiungere `abort()`, il rilevamento del soffio continuo (6.4) e la lettura della linea di base (6.6) |
+| `src/ui/display` | Nuovo: schermate di 7.2 da una struttura dati; ridisegna solo se cambia (o per countdown e barre) |
+| `src/app/` | Nuovo: macchina a stati (stato locale, status del BE, misura in corso, attesa dell'esito); decide LED e schermata (priorità di 7.1) |
 | `src/main.cpp` | `setup()` (watchdog compreso) e `loop()` che chiama gli `update()` e rinfresca il watchdog |
 
+Il LED usa direttamente `StatusLed` (con il modo fisso di 2.1). Se il display cresce come quello di
+A1, la parte di disegno può diventare una libreria di A2 in `lib/` (come `OledDisplay` di A1).
+
 Dati in memoria: `localState` (`BOOT` · `WIFI_CONNECTING` · `MQTT_CONNECTING` · `WAITING_STATUS`
-· `WARMUP` · `IDLE` · `MEASURING` · `COUNTDOWN` · `SAMPLING`, PROJECT_SPECS 4.4); ultimo status del
-BE (`state`, `user_id`, `name`); misura in corso (`user_id`, `request_id`); istante di accensione
-(per il warm-up); ultima linea di base; esito in corso con la sua scadenza.
+· `WARMUP` · `IDLE` · `MEASURING`, PROJECT_SPECS 4.4); ultimo status del BE (`state`, `user_id`,
+`name`); misura in corso (`user_id`, `request_id`, nome, scadenza locale, fase di 6.4, inizio del
+soffio in corso e suo massimo); istante di accensione (per il warm-up); ultima linea di base;
+ultimo risultato (nome, mg/l); esito in corso con la sua scadenza.
 
 ### Campionamento
 
-- Un campione ogni 100 ms da `A0`, ADC a 12 bit (`analogReadResolution(12)`), convertito in mV
-  con riferimento 3300 mV (già implementato).
-- Media mobile su 8 campioni: il sensore MEMS è rumoroso, così il massimo non è un picco di
-  rumore (già implementato).
-- Risultato: il **massimo** della media mobile durante il soffio (6.4), intero in mV, limitato
-  a 0–3300 (il BE scarta valori fuori range).
+- Un campione ogni `SAMPLE_INTERVAL_MS` (100 ms) da `A0`, ADC a 12 bit (`analogReadResolution(12)`),
+  convertito in mV con riferimento 3300 mV (già implementato).
+- **Media mobile** sugli ultimi `N_AVG_VALUE_SMOOTHING` campioni (8): il sensore MEMS è rumoroso,
+  così né la soglia né il massimo dipendono da un picco di rumore (già implementata con `AVG_WINDOW`,
+  da portare in `config.h`). A inizio misura la media riparte: finché i campioni sono meno di N, si
+  fa la media di quelli che ci sono.
+- Risultato: il **massimo** della media mobile durante il soffio valido (6.4), intero in mV,
+  limitato a 0–3300 (il BE scarta valori fuori range).
 
 ## 5. MQTT
 
 - **Connessione**: client id `MQTT_CLIENT_ID`, keep-alive `MQTT_KEEPALIVE_S` (6 s: Last Will entro ~9 s), Last Will
   `{"online": false}` retained QoS 1 su `TOPIC_SENSOR_ONLINE` (PROJECT_SPECS 4.3).
 - **Appena connesso**, in quest'ordine:
-  1. si iscrive a `TOPIC_SENSOR_STATUS` e `TOPIC_MEASURE_REQUEST`;
+  1. si iscrive a `TOPIC_SENSOR_STATUS`, `TOPIC_SENSOR_FEEDBACK` e `TOPIC_MEASURE_REQUEST`;
   2. pubblica la presenza retained su `TOPIC_SENSOR_ONLINE`: `{"online": true, "ready": false}`
      durante il warm-up, `{"online": true, "ready": true}` dopo;
   3. passa a `WAITING_STATUS`, o resta in `WARMUP` se il riscaldamento non è finito.
 - **A fine warm-up** ripubblica la presenza con `"ready": true` (retained).
+- **Riceve** su `TOPIC_MEASURE_REQUEST` `{"user_id": 42, "request_id": "uuid", "name": "Mario Rossi", "expires_in_s": 30}`
+  e su `TOPIC_SENSOR_FEEDBACK` `{"result": "MEASURED", "name": "Mario Rossi", "mg_l": 0.69}` oppure
+  `{"result": "ERROR", "reason": "measure_failed"}`.
 - **Pubblica** `{"user_id": 42, "request_id": "uuid", "value_mv": 1234, "baseline_mv": 210}` su
   `TOPIC_MEASURE_RESULT`, con `user_id` e `request_id` copiati dalla richiesta (`baseline_mv`
-  omesso se non c'è ancora una linea di base).
+  omesso se non c'è ancora una linea di base). **Solo** a soffio completato (6.4).
 - **Parsing**: JSON con **ArduinoJson** (da aggiungere a `lib_deps` in `platformio.ini`). Un
   messaggio non valido si ignora, con log sul seriale.
 
 ## 6. Eventi e reazioni
 
-LED: colori di PROJECT_SPECS 4.5 (il LED respira sempre). "Esito" = 3 lampi del colore indicato
-(750 ms), poi il colore dello stato corrente.
+LED: i colori di PROJECT_SPECS 4.5 (il LED respira, tranne in `MEASURING` dove è fisso). Schermate:
+i codici di 7 (`S…`). "Esito" = 3 lampi del colore indicato (750 ms) e schermata per
+`DISPLAY_FEEDBACK_MS` (o `DISPLAY_RESULT_MS`), poi il colore e la schermata dello stato corrente.
 
 ### 6.1 Connessione e avvio
 
-| Evento | Reazione | LED |
-|--------|----------|-----|
-| Accensione | Init di LED e ADC, parte il conto del warm-up, connessione WiFi | ⚪ bianco |
-| WiFi assente o caduto | `WIFI_CONNECTING`, riprova ogni `RETRY_DELAY_MS` | 🔴 rosso |
-| Broker non raggiungibile o connessione persa | `MQTT_CONNECTING`, riprova ogni `RETRY_DELAY_MS` | 🟠 arancione |
-| Connesso, warm-up non finito | `WARMUP` (iscrizioni e presenza `ready: false` già fatte) | 🟣 viola |
-| Connesso, nessuno status ancora ricevuto | `WAITING_STATUS` | 🩵 ciano |
-| Warm-up finito | Presenza `ready: true`; prima linea di base (6.5); passa allo stato dell'ultimo status ricevuto (o `WAITING_STATUS`) | come lo stato |
-| `loop()` bloccato oltre `WATCHDOG_TIMEOUT_MS` | Il watchdog hardware riavvia la scheda (log al riavvio: causa reset); il warm-up riparte | ⚪ bianco |
-| Riconnessione | Come sopra; lo status retained riallinea A2 | — |
+| Evento | Reazione | LED | Schermata |
+|--------|----------|-----|-----------|
+| Accensione | Init di LED, display e ADC, parte il conto del warm-up, connessione WiFi | ⚪ bianco | `S-BOOT` |
+| Init del display fallita (`oled.begin()` falso) | Continua senza display, solo LED e seriale | come lo stato | — |
+| WiFi assente o caduto | `WIFI_CONNECTING`, riprova ogni `RETRY_DELAY_MS` | 🔴 rosso | `S-WIFI` |
+| Broker non raggiungibile o connessione persa | `MQTT_CONNECTING`, riprova ogni `RETRY_DELAY_MS` | 🟠 arancione | `S-MQTT` |
+| Connesso, warm-up non finito | `WARMUP` (iscrizioni e presenza `ready: false` già fatte) | 🟣 viola | `S-WARMUP` |
+| Connesso, nessuno status ancora ricevuto | `WAITING_STATUS` | 🩵 ciano | `S-WAIT` |
+| Warm-up finito | Presenza `ready: true`; prima linea di base (6.6); passa allo stato dell'ultimo status ricevuto (o `WAITING_STATUS`) | come lo stato | come lo stato |
+| `loop()` bloccato oltre `WATCHDOG_TIMEOUT_MS` | Il watchdog hardware riavvia la scheda (log al riavvio: causa reset); il warm-up riparte | ⚪ bianco | `S-BOOT` |
+| Riconnessione | Come sopra; lo status retained riallinea A2 | — | — |
 
 Il warm-up vale dall'accensione, anche se nel frattempo WiFi o broker cadono. Durante una
-disconnessione il LED mostra la connessione (ha la precedenza sul warm-up).
+disconnessione LED e display mostrano la connessione (ha la precedenza sul warm-up).
 
 ### 6.2 Status dal BE (`sensor/status`)
 
-| Status | Reazione | LED |
-|--------|----------|-----|
-| `IDLE` | `localState = IDLE`. Se era in `COUNTDOWN` o `SAMPLING`: **interrompe** la misura senza pubblicare (il BE è già andato in timeout o ha annullato) | 🟢 verde |
-| `MEASURING` (`user_id`, `name`) | `localState = MEASURING`: l'utente si prepara, il comando arriva subito dopo | 🟡 giallo |
-| Ricevuto durante `WARMUP` | Salvato; applicato a fine warm-up | 🟣 viola (invariato) |
-| Uguale a quello attuale, o non valido | Nessun cambiamento (non valido: log) | — |
+| Status | Reazione | LED | Schermata |
+|--------|----------|-----|-----------|
+| `IDLE`, nessuna misura in corso | `localState = IDLE` | 🟢 verde | `S-IDLE` |
+| `IDLE` durante `MEASURING` | Salvato. Se stava ancora campionando **interrompe** la misura senza pubblicare. Resta in attesa dell'esito (6.5): passa a `IDLE` con il feedback o dopo `FEEDBACK_TIMEOUT_MS` | invariato (fisso) | `S-TIMEOUT` se ha interrotto, altrimenti invariata |
+| `MEASURING` (`user_id`, `name`) | Salva il nome; **nessun cambio di stato**: la misura parte solo con il comando (6.3), che porta anche `request_id` e timeout | invariato | invariata |
+| Ricevuto durante `WARMUP` | Salvato; applicato a fine warm-up | 🟣 viola (invariato) | `S-WARMUP` |
+| Uguale a quello attuale, o non valido | Nessun cambiamento (non valido: log) | — | — |
 
 ### 6.3 Comando di misura (`measure/request`)
 
-| Situazione | Reazione | LED |
-|------------|----------|-----|
-| Nessuna misura in corso | `COUNTDOWN`: salva `user_id` e `request_id`; conto alla rovescia di `COUNTDOWN_MS` (3 s: "3, 2, 1, soffia!" sull'indicatore, se c'è); poi `SAMPLING` (6.4). Non serve aver già ricevuto lo status `MEASURING`: il comando basta | 🟡 giallo con 3 lampi ⚪ bianchi a ogni secondo (`setColor(YELLOW, WHITE)` a ogni tick), poi 🔵 blu |
-| Misura già in corso (qualsiasi `request_id`) | Ignorata, log sul seriale (PROJECT_SPECS 5) | — |
-| Durante `WARMUP` | Ignorata, log sul seriale. Non dovrebbe succedere: con `ready: false` il BE rifiuta i login | — |
-| Payload non valido (manca `user_id` o `request_id`) | Ignorata, log sul seriale | — |
+| Situazione | Reazione | LED | Schermata |
+|------------|----------|-----|-----------|
+| `IDLE` o `WAITING_STATUS`, nessuna misura in corso | `localState = MEASURING`: salva `user_id`, `request_id` e nome; **scadenza locale** = ora + `expires_in_s`; azzera la media mobile e inizia a campionare (6.4). Non serve aver già ricevuto lo status `MEASURING`: il comando basta | 🔵 blu **fisso** | `S-MEASURING` |
+| `expires_in_s` assente o ≤ 0 | Come sopra, con `MEASURE_TIMEOUT_FALLBACK_S` (30 s); log sul seriale | 🔵 blu fisso | `S-MEASURING` |
+| Misura già in corso (qualsiasi `request_id`), anche in attesa dell'esito | Ignorata, log sul seriale (PROJECT_SPECS 5) | — | — |
+| Durante `WARMUP` | Ignorata, log sul seriale. Non dovrebbe succedere: con `ready: false` il BE rifiuta i login | — | — |
+| Payload non valido (manca `user_id` o `request_id`) | Ignorata, log sul seriale. Manca solo `name`: misura lo stesso, sul display `Utente #42` | — | — |
 
-### 6.4 Soffio e fine della misura
+Il timeout arriva dal BE (`expires_in_s` = `partybox.measurement.timeout`, 30 s): il BE resta
+l'unica fonte di verità e A2 non ha un suo valore da tenere allineato. Il timeout locale serve
+solo al display e a smettere di campionare; la misura la chiude il BE (6.5).
 
-In `SAMPLING` la misura segue il soffio invece di una finestra fissa:
+### 6.4 Soffio (`MEASURING`)
 
-1. **Attesa del soffio**: si aspetta che la media superi `linea di base + BLOW_THRESHOLD_MV`, al
-   massimo per `BLOW_WAIT_MS`.
-2. **Soffio**: si tiene il massimo della media mobile.
-3. **Fine**: quando la media scende sotto il massimo di `BLOW_END_DROP_PCT` per `BLOW_END_MS`
-   (il soffio è finito), oppure dopo `MEASURE_MAX_MS` dall'inizio di `SAMPLING`.
+Il soffio c'è quando la **media mobile** (ultimi `N_AVG_VALUE_SMOOTHING` campioni) supera
+**soglia = linea di base + `BLOW_THRESHOLD_MV`**. L'utente deve restare sopra soglia **di fila**
+per `BLOW_TIME_MS`. A ogni campione:
 
-Tempi: `COUNTDOWN_MS` + `MEASURE_MAX_MS` (3 + 8 s) devono restare ben sotto il timeout misura
-del BE (15 s).
+| Fase | Condizione | Reazione | LED |
+|------|------------|----------|-----|
+| **Sotto soglia** | media ≤ soglia | Nessun soffio in corso: inizio e massimo del soffio azzerati. Display: `Soffia!` | 🔵 blu **fisso** |
+| **Sopra soglia** | media > soglia | Se il soffio è appena iniziato ne salva l'istante; aggiorna il massimo della media. Display: barra del soffio (tempo sopra soglia / `BLOW_TIME_MS`) | 🟠 arancione **fisso** |
+| **Soffio completato** | sopra soglia da almeno `BLOW_TIME_MS` | Smette di campionare; pubblica il **massimo della media durante questo soffio** con la linea di base; passa all'attesa dell'esito (6.5) | invariato (🟠) |
+| **Tempo scaduto** | scadenza locale passata senza soffio completato | Smette di campionare; **non pubblica nulla** (il BE va in timeout e manda `ERROR`); passa all'attesa dell'esito (6.5) | invariato (🔵 o 🟠) |
 
-| Situazione | Reazione | LED |
-|------------|----------|-----|
-| Nessun soffio entro `BLOW_WAIT_MS` | Pubblica comunque il massimo letto (circa la linea di base): l'utente non ha soffiato e il valore è basso | esito 🟢 verde |
-| Fine del soffio o `MEASURE_MAX_MS` trascorsi | Pubblica il risultato; torna allo stato dell'ultimo status (normalmente `MEASURING` finché il BE non manda `IDLE`) | esito 🟢 verde |
-| Publish fallito (broker caduto durante la misura) | Nessun nuovo tentativo: il BE va in timeout. Log sul seriale | esito 🔴 rosso |
-| `analogRead()` fallita | Campione saltato, log; se fallisce tutta la misura, non pubblica nulla | esito 🔴 rosso |
-| Status `IDLE` durante `COUNTDOWN` o `SAMPLING` | Interrotta senza pubblicare (6.2) | 🟢 verde |
+- Il passaggio blu ↔ arancione è **istantaneo**: si decide a ogni campione, senza isteresi e senza
+  lampi. Se con il sensore vero il colore sfarfalla attorno alla soglia, si valuterà un'isteresi.
+- Se il soffio si interrompe (media sotto soglia anche per un solo campione) si riparte da zero:
+  conta solo un soffio continuo lungo `BLOW_TIME_MS`.
+- La soglia usa l'ultima linea di base (6.6). Dopo il warm-up ce n'è sempre una (la prima si legge a
+  fine warm-up); se mancasse si usa `BLOW_THRESHOLD_MV` da solo (log sul seriale).
+- **Nessun soffio, o mai abbastanza lungo: non si pubblica nulla.** È voluto: la misura deve
+  fallire (timeout del BE → `ERROR measure_failed`, 3 lampi rossi). Un valore "di aria pulita" in
+  classifica sarebbe sbagliato.
 
-### 6.5 Linea di base
+### 6.5 Fine della misura ed esito (`sensor/feedback`)
+
+Dopo soffio completato, tempo scaduto o interruzione (status `IDLE` durante il campionamento) A2
+resta in `MEASURING`, **in attesa dell'esito**: non campiona, il LED resta fisso com'era, il
+display mostra `S-SENT` (risultato pubblicato) o `S-TIMEOUT` (tempo scaduto). È il BE a dire come
+è andata, sempre con un feedback (regola di PROJECT_SPECS 4.2: l'ordine tra status e feedback non
+conta).
+
+| Evento | Reazione | LED | Schermata |
+|--------|----------|-----|-----------|
+| Feedback `MEASURED` (`name`, `mg_l`) | Misura chiusa; `localState` = stato dell'ultimo status (normalmente `IDLE`); salva l'ultimo risultato | esito 🟢 verde (3 lampi), poi 🟢 verde che respira | `S-RESULT` per `DISPLAY_RESULT_MS` |
+| Feedback `ERROR` (`measure_failed`) | Misura chiusa come sopra | esito 🔴 rosso, poi 🟢 verde | `S-FAIL` per `DISPLAY_FEEDBACK_MS` |
+| Feedback arrivato mentre A2 campiona ancora (il timeout del BE è scattato un attimo prima di quello locale) | Interrompe il campionamento senza pubblicare, poi come sopra | come sopra | come sopra |
+| Nessun feedback entro `FEEDBACK_TIMEOUT_MS` dalla fine della misura (BE caduto, broker giù) | Misura chiusa in locale; `localState` = stato dell'ultimo status (o `IDLE`) | esito 🔴 rosso, poi colore dello stato | `S-NO-REPLY` per `DISPLAY_FEEDBACK_MS` |
+| Feedback ricevuto senza misura in corso (es. A2 riavviato durante una misura) | Mostra l'esito comunque | esito come sopra | come sopra |
+| Publish del risultato fallito (broker caduto durante la misura) | Nessun nuovo tentativo, log sul seriale: il BE va in timeout e manda `ERROR` (o scatta `FEEDBACK_TIMEOUT_MS`) | — | — |
+
+Così il sistema non resta bloccato in nessun caso:
+
+- **A2 bloccato o spento** durante una misura: il BE va in timeout dopo 30 s e torna `IDLE` da solo
+  (A2 offline: Last Will entro ~9 s; al riavvio A2 riceve lo status retained `IDLE`).
+- **BE caduto** durante una misura: A2 smette alla scadenza locale e dopo `FEEDBACK_TIMEOUT_MS`
+  torna da solo al colore dello stato. Al riavvio il BE ripubblica gli status `IDLE`.
+
+### 6.6 Linea di base
 
 In `IDLE`, ogni `BASELINE_INTERVAL_MS` (default 60 s), A2 legge `BASELINE_SAMPLES` campioni in
 aria pulita e ne tiene la media come linea di base. Serve a:
 
-- rilevare l'inizio del soffio (6.4);
+- rilevare il soffio (6.4);
 - tarare la conversione in mg/l (PROJECT_SPECS 6b): il BE la riceve con ogni risultato
   (`baseline_mv`) e la salva accanto alla misura.
 
 Non si legge durante `WARMUP` (valori non affidabili) né durante una misura.
 
-### 6.6 Casi limite
-
+### 6.7 Casi limite
 
 | Situazione | Reazione |
 |------------|----------|
-| Il BE si riavvia | Ripubblica `sensor/status` `IDLE`: A2 torna a `IDLE` (interrompendo un'eventuale misura) |
-| Risultato in ritardo (misura più lunga del timeout del BE, 15 s) | Il BE lo scarta: `COUNTDOWN_MS + MEASURE_MAX_MS` deve restare ben sotto i 15 s |
-| `millis()` che riparte da zero (~49 giorni) | Confronti con `now - start >= durata` (aritmetica unsigned) |
+| Il BE si riavvia | Ripubblica `sensor/status` `IDLE`: A2 interrompe un'eventuale misura e aspetta l'esito; senza feedback, dopo `FEEDBACK_TIMEOUT_MS` 3 lampi rossi e `IDLE` |
+| Risultato pubblicato a ridosso della scadenza | Se arriva al BE dopo il suo timeout viene scartato (`request_id` scaduto) e il BE ha già mandato `ERROR` |
+| Nome più lungo dello schermo | Scorre orizzontalmente (un passo ogni `SCROLL_STEP_MS`, pausa all'inizio e alla fine) |
+| `millis()` che riparte da zero (~49 giorni) | Confronti con `now - start >= durata` (aritmetica unsigned), anche per la scadenza locale |
 
-## 7. Decisioni confermate
+## 7. Display OLED
 
-Le proposte iniziali, tutte confermate:
+### 7.1 Regole
+
+- La schermata dipende, in ordine di priorità, da:
+  1. problemi di connessione (`S-WIFI`, `S-MQTT`, `S-WAIT`);
+  2. esito in corso (feedback, per il suo tempo);
+  3. stato locale (`S-WARMUP`, `S-IDLE`, `S-MEASURING`, `S-SENT`, `S-TIMEOUT`).
+- Ridisegnare solo quando cambia qualcosa di visibile: la schermata, i secondi del timeout (1 volta
+  al secondo), la barra del timeout e quella del soffio (al massimo ~5 volte al secondo, una ogni
+  ~200 ms), l'animazione di attesa (~4 frame al secondo). Ogni ridisegno costa ~25 ms (2.2).
+- Testi brevi, in italiano, nomi in maiuscolo se il font è piccolo.
+- **Anti burn-in**: dopo `OLED_DIM_AFTER_MS` (default 5 min) di `S-IDLE` senza eventi abbassa la
+  luminosità (`setContrast`) e sposta il contenuto di qualche pixel ogni `OLED_SHIFT_EVERY_MS`
+  (default 1 min). Qualsiasi evento riporta la luminosità piena.
+
+### 7.2 Schermate
+
+Bozze indicative per lo schermo 128×64 (21 caratteri × 6 righe con il font 6×10). `‹nome›` = nome e
+cognome (dal comando di misura o dal feedback).
+
+**Misura**:
+
+| Codice | Quando | Contenuto |
+|--------|--------|-----------|
+| `S-MEASURING` | `MEASURING`, durante il campionamento | `‹nome›` · secondi rimasti grandi (`27`) · barra del timeout che si svuota · `Soffia!` sotto soglia, barra del soffio (tempo sopra soglia / `BLOW_TIME_MS`) sopra soglia |
+| `S-SENT` | Risultato pubblicato, in attesa dell'esito | `‹nome›` · `Misura inviata` + animazione |
+| `S-TIMEOUT` | Tempo scaduto, in attesa dell'esito | `‹nome›` · `Tempo scaduto` |
+| `S-RESULT` | Feedback `MEASURED` | `‹nome›` · `0.69 mg/l` (grande) |
+| `S-FAIL` | Feedback `ERROR measure_failed` | `‹nome›` · `Misura non riuscita` · `Riprova` |
+
+```
+┌─────────────────────┐   ┌─────────────────────┐   ┌─────────────────────┐
+│ MARIO ROSSI         │   │ MARIO ROSSI         │   │ MARIO ROSSI         │
+│        27 s         │   │        19 s         │   │                     │
+│ ▓▓▓▓▓▓▓▓▓▓▓▓▓░░░░░░ │   │ ▓▓▓▓▓▓▓▓░░░░░░░░░░░ │   │     0.69 mg/l       │
+│      Soffia!        │   │ Soffio ▓▓▓▓▓░░░ 1.8s│   │                     │
+└─────────────────────┘   └─────────────────────┘   └─────────────────────┘
+ S-MEASURING sotto soglia  S-MEASURING sopra soglia        S-RESULT
+```
+
+**Avvio e stato**:
+
+| Codice | Quando | Contenuto |
+|--------|--------|-----------|
+| `S-BOOT` | Accensione (2 s, poi il primo tentativo di WiFi) | `PARTYBOX ETH` · `FIRMWARE_VERSION` |
+| `S-WIFI` | `WIFI_CONNECTING` | `WiFi…` · SSID · numero di tentativi |
+| `S-MQTT` | `MQTT_CONNECTING` | `Broker…` · `MQTT_BROKER:MQTT_PORT` · IP di A2 |
+| `S-WARMUP` | `WARMUP` | `Riscaldamento` · tempo rimasto `mm:ss` · barra di avanzamento |
+| `S-WAIT` | `WAITING_STATUS` | `Attendo il server` + animazione |
+| `S-IDLE` | `IDLE` | `Pronto` · linea di base (`base 210 mV`) · ultimo risultato in piccolo (`‹nome› 0.69`) |
+| `S-NO-REPLY` | Nessun feedback entro `FEEDBACK_TIMEOUT_MS` | `Nessuna risposta` · `dal server` |
+
+Se `DEBUG_DISPLAY` è attivo, una riga di stato in fondo a ogni schermata: stato locale, RSSI del
+WiFi; in `MEASURING` media corrente e soglia in mV (`812/360 mV`), utili per tarare
+`BLOW_THRESHOLD_MV`.
+
+## 8. Decisioni confermate
 
 - **Sensore pronto**: presenza con `ready` (false durante il warm-up). Il BE rifiuta i login
   finché il sensore non è pronto, con il feedback `ERROR sensor_not_ready` ad A1, e la dashboard
   lo mostra.
-- **Conto alla rovescia** di 3 s prima del campionamento (`COUNTDOWN`), sul LED e sull'indicatore se c'è.
-- **Rilevamento del soffio** al posto della finestra fissa (6.4).
+- **Soffio continuo** di `BLOW_TIME_MS` sopra linea di base + `BLOW_THRESHOLD_MV` (media mobile su
+  `N_AVG_VALUE_SMOOTHING` campioni), al posto di conto alla rovescia + finestra di campionamento.
+- **Nessun soffio → nessuna pubblicazione**: la misura fallisce per timeout.
+- **Timeout centralizzato** nel BE (30 s), mandato ad A2 in `expires_in_s`; esito ad A2 su
+  `sensor/feedback`.
+- **LED fisso** in `MEASURING`: 🔵 blu sotto soglia, 🟠 arancione sopra; esito 3 lampi 🟢 o 🔴.
+- **Display OLED** SSD1306 in I²C.
 - **Linea di base** in aria pulita, inviata con ogni risultato (`baseline_mv`).
 - **Watchdog** hardware.
-- **ArduinoJson** per il parsing.
+- **ArduinoJson** per il parsing, **U8g2** per il display.
 
-## 8. Migrazione dal firmware attuale
+## 9. Migrazione dal firmware attuale
 
 Oggi A2 ascolta il topic `ethsensor`, accetta il testo `MEASURE` e risponde `Max Value: <mV>`
 sullo stesso topic. Da fare:
 
-1. Topic e payload JSON del contratto (5), con `user_id` e `request_id`.
+1. Topic e payload JSON del contratto (5), con `user_id`, `request_id`, nome ed `expires_in_s`.
 2. Presenza con Last Will (`TOPIC_SENSOR_ONLINE`).
-3. Iscrizione a `sensor/status` e macchina a stati (6).
-4. Warm-up (`WARMUP_MS`) con presenza `ready`, e modulo LED.
-5. Conto alla rovescia, rilevamento del soffio e linea di base (6.3–6.5).
-6. Connessioni WiFi e MQTT non bloccanti; watchdog.
-7. Togliere `MQTT_TOPIC` e `MEASURE_DURATION_MS` da `config.h` e `config.example.h`.
+3. Iscrizione a `sensor/status` e `sensor/feedback`, macchina a stati (6).
+4. Warm-up (`WARMUP_MS`) con presenza `ready`; LED con `StatusLed` e modo fisso (2.1).
+5. Soffio continuo, linea di base, attesa dell'esito (6.4–6.6).
+6. Display (7).
+7. Connessioni WiFi e MQTT non bloccanti; watchdog.
+8. Togliere `MQTT_TOPIC` e `MEASURE_DURATION_MS` da `config.h` e `config.example.h`.
 
-## 9. Prove
+Nel BE e nei simulatori (PROJECT_SPECS 5): `name` ed `expires_in_s` in `measure/request`, topic
+`sensor/feedback`, timeout misura a 30 s.
+
+## 10. Prove
 
 ```bash
 docker exec partybox-mosquitto mosquitto_sub -v -t 'alcolbox/#'
 docker exec partybox-mosquitto mosquitto_pub -r -t alcolbox/sensor/status -m '{"state":"MEASURING","user_id":42,"name":"Mario Rossi"}'
-docker exec partybox-mosquitto mosquitto_pub -t alcolbox/measure/request -m '{"user_id":42,"request_id":"r1"}'
+docker exec partybox-mosquitto mosquitto_pub -t alcolbox/measure/request -m '{"user_id":42,"request_id":"r1","name":"Mario Rossi","expires_in_s":30}'
+docker exec partybox-mosquitto mosquitto_pub -t alcolbox/sensor/feedback -m '{"result":"MEASURED","name":"Mario Rossi","mg_l":0.69}'
+docker exec partybox-mosquitto mosquitto_pub -t alcolbox/sensor/feedback -m '{"result":"ERROR","reason":"measure_failed"}'
+docker exec partybox-mosquitto mosquitto_pub -r -t alcolbox/sensor/status -m '{"state":"IDLE"}'
 ```
 
 Checklist:
-- [ ] Ogni riga di 6 prodotta almeno una volta, con il LED atteso.
-- [ ] Una richiesta durante una misura: ignorata.
-- [ ] Nessun soffio: risultato vicino alla linea di base dopo `BLOW_WAIT_MS`.
-- [ ] Soffio breve: la misura si chiude prima di `MEASURE_MAX_MS`.
+- [ ] Ogni riga di 6 prodotta almeno una volta, con LED e schermata attesi.
+- [ ] Avvio: `S-BOOT`, `S-WIFI`, `S-MQTT`, `S-WARMUP` con il tempo che scende, poi `S-IDLE`.
 - [ ] Presenza `ready: false` all'accensione, `ready: true` dopo `WARMUP_MS`.
+- [ ] `MEASURING`: LED blu fisso, arancione fisso appena si soffia, di nuovo blu appena si smette.
+- [ ] Soffio interrotto prima di `BLOW_TIME_MS`: nessun risultato, la barra del soffio riparte.
+- [ ] Soffio continuo di `BLOW_TIME_MS`: risultato pubblicato, `S-SENT`; con `MEASURED` 3 lampi verdi e `IDLE` verde.
+- [ ] Nessun soffio: nessun risultato; con il backend, 3 lampi rossi e `IDLE` verde allo scadere del timeout.
+- [ ] Senza backend (solo broker): a scadenza, dopo `FEEDBACK_TIMEOUT_MS`, 3 lampi rossi e `S-NO-REPLY`.
+- [ ] Display: nome e secondi rimasti che scendono durante `MEASURING`.
+- [ ] Una richiesta durante una misura: ignorata.
 - [ ] Status `IDLE` durante una misura: interrotta, nessun risultato.
-- [ ] Broker fermato: LED di connessione, Last Will visibile nella dashboard.
+- [ ] Broker fermato: LED e schermata di connessione, Last Will visibile nella dashboard.
 - [ ] Misura vera con il backend: valore in classifica.
