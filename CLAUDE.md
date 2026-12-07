@@ -16,8 +16,8 @@ La storia dei vecchi repo separati è conservata sotto ogni sottocartella (`git 
     firmware implementato secondo il contratto (presenza con `ready`, warm-up, linea di base, macchina a
     stati, schermate in `ethsensor/lib/EthDisplay`, watchdog, comandi seriali `status`, `restart`). Misura =
     soffio continuo di `BLOW_TIME_MS` sopra linea di base + soglia; senza soffio non pubblica nulla. Timeout
-    deciso dal BE (30 s, `expires_in_s` nel comando), esito su `sensor/feedback` (da implementare in BE e
-    simulatori). Compila; da provare sulla scheda. **Specifiche: `ethsensor/ETH_SPECS.md`**.
+    deciso dal BE (30 s, `expires_in_s` nel comando), esito su `sensor/feedback` (BE e simulatore già
+    allineati). **Specifiche: `ethsensor/ETH_SPECS.md`**.
   - `partybox-ard/nfcscanner/` — Arduino 1, lettore NFC con LED e display OLED: firmware implementato secondo il
     contratto (MQTT con Last Will e presenza, macchina a stati, schermate, watchdog, comandi seriali `status`,
     `shutdown`, `restart`). Librerie solo di A1 in `nfcscanner/lib/` (`NfcReader`, `OledDisplay`). Provato sulla

@@ -14,6 +14,7 @@ public record MqttProperties(String brokerUrl, String clientId, int qos, Topics 
             String measureRequest,
             String measureResult,
             String sensorStatus,
+            String sensorFeedback,
             String nfcOnline,
             String sensorOnline) {
 

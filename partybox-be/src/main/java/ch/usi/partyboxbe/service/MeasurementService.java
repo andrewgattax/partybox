@@ -83,7 +83,7 @@ public class MeasurementService {
         }
         log.info("[MEASURE] Misura avviata per {} (utente {}, richiesta {})",
                 u.fullName(), u.id(), measuring.requestId());
-        events.publishEvent(new MeasurementStartedEvent(measuring.requestId(), u));
+        events.publishEvent(new MeasurementStartedEvent(measuring.requestId(), u, measuring.expiresAt()));
     }
 
     /** Risultato su {@code measure/result}. */

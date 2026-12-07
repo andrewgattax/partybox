@@ -7,10 +7,8 @@ aggiorna prima PROJECT_SPECS, poi questo file.
 
 Legenda: **DA CONFERMARE** = valore provvisorio, da verificare sull'hardware.
 
-**Stato**: firmware implementato secondo queste specifiche e compilato (`pio run`); da provare sulla
-scheda. Il BE e i simulatori non mandano ancora `name`, `expires_in_s` e `sensor/feedback` (PROJECT_SPECS 5):
-finché non lo fanno A2 usa `MEASURE_TIMEOUT_FALLBACK_S` e chiude ogni misura con l'esito rosso di
-`FEEDBACK_TIMEOUT_MS`.
+**Stato**: firmware implementato secondo queste specifiche, caricato sulla scheda; il BE e il simulatore
+(`partybox-sim/`) seguono lo stesso contratto (`name`, `expires_in_s`, `sensor/feedback`, timeout 30 s).
 
 ## 1. Ruolo
 
@@ -349,9 +347,6 @@ rimasti) · `restart` (riavvio software) · `help`.
 Il firmware vecchio (topic `ethsensor`, testo `MEASURE`, risposta `Max Value: <mV>`) è stato sostituito:
 nel `config.h` locale `MQTT_TOPIC`, `MEASURE_DURATION_MS`, `COUNTDOWN_MS`, `MEASURE_MAX_MS` e `BLOW_*`
 vecchi non servono più.
-
-Nel BE e nei simulatori resta da fare (PROJECT_SPECS 5): `name` ed `expires_in_s` in `measure/request`,
-topic `sensor/feedback`, timeout misura a 30 s.
 
 ## 10. Prove
 

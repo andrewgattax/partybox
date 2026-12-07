@@ -23,6 +23,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import ch.usi.partyboxbe.config.PartyboxProperties;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -41,6 +42,7 @@ import tools.jackson.databind.json.JsonMapper;
 class MeasurementFlowIntegrationTests {
 
     @Autowired MqttProperties props;
+    @Autowired PartyboxProperties partyboxProps;
     @Autowired UserService userService;
     @Autowired SystemStateService stateService;
     @Autowired JdbcTemplate jdbc;
@@ -53,6 +55,7 @@ class MeasurementFlowIntegrationTests {
     final BlockingQueue<String> measureRequests = new LinkedBlockingQueue<>();
     final BlockingQueue<String> nfcStatus = new LinkedBlockingQueue<>();
     final BlockingQueue<String> sensorStatus = new LinkedBlockingQueue<>();
+    final BlockingQueue<String> sensorFeedback = new LinkedBlockingQueue<>();
     UserDto mario;
     /** Presenza di A2 retained sul broker prima del test (es. un simulatore acceso), da ripristinare. */
     byte[] previousSensorPresence;
@@ -65,6 +68,7 @@ class MeasurementFlowIntegrationTests {
         a1.subscribe(props.topics().nfcStatus(), 1, (t, m) -> nfcStatus.add(text(m.getPayload())));
         a2.subscribe(props.topics().measureRequest(), 1, (t, m) -> measureRequests.add(text(m.getPayload())));
         a2.subscribe(props.topics().sensorStatus(), 1, (t, m) -> sensorStatus.add(text(m.getPayload())));
+        a2.subscribe(props.topics().sensorFeedback(), 1, (t, m) -> sensorFeedback.add(text(m.getPayload())));
 
         mario = userService.register("Mario", "Rossi", randomUid());
         awaitBackendListening();
@@ -96,6 +100,10 @@ class MeasurementFlowIntegrationTests {
         assertThat(feedback.poll(5, TimeUnit.SECONDS)).isEqualTo("{\"result\":\"OK\",\"name\":\"Mario Rossi\"}");
         Map<?, ?> request = json.readValue(measureRequests.poll(5, TimeUnit.SECONDS), Map.class);
         assertThat(request.get("user_id")).isEqualTo(((Number) mario.id()).intValue());
+        // nome e secondi a disposizione per il display di A2 (timeout misura del BE, arrotondato per eccesso)
+        assertThat(request.get("name")).isEqualTo("Mario Rossi");
+        assertThat(((Number) request.get("expires_in_s")).longValue())
+                .isEqualTo(partyboxProps.measurement().timeout().toSeconds());
         String requestId = (String) request.get("request_id");
 
         // A2 risponde con la misura
@@ -114,6 +122,9 @@ class MeasurementFlowIntegrationTests {
         // (la posizione dipende dagli altri utenti del DB di sviluppo)
         assertThat(feedback.poll(5, TimeUnit.SECONDS))
                 .matches("\\{\"result\":\"MEASURED\",\"name\":\"Mario Rossi\",\"mg_l\":0\\.69,\"rank\":\\d+}");
+        // esito anche per A2 (3 lampi verdi)
+        assertThat(sensorFeedback.poll(5, TimeUnit.SECONDS))
+                .isEqualTo("{\"result\":\"MEASURED\",\"name\":\"Mario Rossi\",\"mg_l\":0.69}");
     }
 
     @Test

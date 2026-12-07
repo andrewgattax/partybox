@@ -309,14 +309,12 @@ Note:
   del BE. Così un A2 bloccato o spento non lascia il sistema in `MEASURING` (ci pensa il timeout del
   BE) e un BE caduto non lascia A2 in `MEASURING` (A2 torna da solo a `IDLE` dopo il timeout più
   `FEEDBACK_TIMEOUT_MS`, ETH_SPECS).
-- **Da implementare in BE e simulatori**: `name` ed `expires_in_s` in `measure/request`, il topic
-  `sensor/feedback` e il timeout misura a 30 s (oggi 15 s).
+- `name`, `expires_in_s`, `sensor/feedback` e il timeout misura a 30 s sono implementati in BE,
+  simulatori e firmware di A2.
 - `request_id` permette al BE di scartare risultati e scan duplicati o scaduti.
 - Presenza (`*/online`): implementata nei simulatori (`partybox-sim/`) e nel firmware di A1 e A2.
 - Topic e parametri di connessione dei firmware stanno in `<progetto>/include/config.h` (vedi 8).
-- Firmware di A2 (`partybox-ard/ethsensor/`): implementato secondo il contratto sopra (ETH_SPECS),
-  compreso `sensor/feedback`; finché il BE non lo manda, A2 chiude ogni misura con l'esito rosso di
-  `FEEDBACK_TIMEOUT_MS`.
+- Firmware di A2 (`partybox-ard/ethsensor/`): implementato secondo il contratto sopra (ETH_SPECS).
 
 I nomi negli status e i feedback `REGISTERED`, `CANCELLED`, `MEASURED` e `ERROR measure_failed`
 esistono per il display di A1 (4.6); nome, `expires_in_s` e `sensor/feedback` per il LED e il

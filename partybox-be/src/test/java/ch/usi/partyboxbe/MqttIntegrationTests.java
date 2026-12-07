@@ -127,13 +127,14 @@ class MqttIntegrationTests {
         device.subscribe(props.topics().measureRequest(), 1, (t, m) -> received.add(m));
         UUID requestId = UUID.randomUUID();
 
-        publisher.publishMeasureRequest(new MeasureRequestMessage(42, requestId));
+        publisher.publishMeasureRequest(new MeasureRequestMessage(42, requestId, "Mario Rossi", 30));
 
         MqttMessage msg = received.poll(5, TimeUnit.SECONDS);
         assertThat(msg).isNotNull();
         assertThat(msg.isRetained()).isFalse();
         assertThat(new String(msg.getPayload(), StandardCharsets.UTF_8))
-                .isEqualTo("{\"user_id\":42,\"request_id\":\"" + requestId + "\"}");
+                .isEqualTo("{\"user_id\":42,\"request_id\":\"" + requestId
+                        + "\",\"name\":\"Mario Rossi\",\"expires_in_s\":30}");
     }
 
     @Test

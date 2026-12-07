@@ -3,6 +3,7 @@ package ch.usi.partyboxbe.mqtt.outbound;
 import ch.usi.partyboxbe.dto.mqtt.MeasureRequestMessage;
 import ch.usi.partyboxbe.dto.mqtt.NfcFeedbackMessage;
 import ch.usi.partyboxbe.dto.mqtt.NfcStatusMessage;
+import ch.usi.partyboxbe.dto.mqtt.SensorFeedbackMessage;
 import ch.usi.partyboxbe.dto.mqtt.SensorStatusMessage;
 import ch.usi.partyboxbe.mqtt.MqttGateway;
 import ch.usi.partyboxbe.mqtt.MqttProperties;
@@ -35,6 +36,10 @@ public class DevicePublisher {
 
     public void publishNfcFeedback(NfcFeedbackMessage feedback) {
         send(props.topics().nfcFeedback(), feedback, false);
+    }
+
+    public void publishSensorFeedback(SensorFeedbackMessage feedback) {
+        send(props.topics().sensorFeedback(), feedback, false);
     }
 
     public void publishMeasureRequest(MeasureRequestMessage request) {

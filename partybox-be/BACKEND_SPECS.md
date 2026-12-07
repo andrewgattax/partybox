@@ -252,7 +252,7 @@ Obiettivo: lo scheletro su cui si appoggiano tutti gli altri capitoli.
      signup:
        timeout: 30s
      measurement:
-       timeout: 15s
+       timeout: 30s
      cors:
        allowed-origin-patterns: http://*:5173
    ```
@@ -465,11 +465,11 @@ Obiettivo: PROJECT_SPECS §3.1 end-to-end.
 
 | Evento | Azione |
 |--------|--------|
-| `MeasurementStartedEvent` | `measure/request` ad A2 e feedback `OK` con nome ad A1 |
+| `MeasurementStartedEvent` | `measure/request` ad A2 (con nome ed `expires_in_s`, i secondi alla scadenza arrotondati per eccesso) e feedback `OK` con nome ad A1 |
 | `UnknownCardScannedEvent` | feedback `ERROR` / `card_unknown` |
 | `ScanRejectedEvent` | feedback `BUSY` |
-| `MeasurementCompletedEvent` | feedback `MEASURED` con nome, mg/l e `rank` (`LeaderboardService.rankOf`, after commit) |
-| `MeasurementFailedEvent` | feedback `ERROR` / `sensor_not_ready` (reason `SENSOR_NOT_READY`), altrimenti `measure_failed` |
+| `MeasurementCompletedEvent` | feedback `MEASURED` con nome, mg/l e `rank` (`LeaderboardService.rankOf`, after commit) ad A1; `sensor/feedback` `MEASURED` con nome e mg/l ad A2 |
+| `MeasurementFailedEvent` | feedback `ERROR` / `sensor_not_ready` (reason `SENSOR_NOT_READY`: solo ad A1, la misura non è partita), altrimenti `measure_failed` ad A1 e `sensor/feedback` `ERROR` / `measure_failed` ad A2 |
 
 Lo status dei LED lo gestisce già il capitolo 4.
 

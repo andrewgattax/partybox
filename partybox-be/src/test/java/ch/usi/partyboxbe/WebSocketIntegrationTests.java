@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import ch.usi.partyboxbe.dto.UserDto;
 import ch.usi.partyboxbe.dto.mqtt.MeasureResultMessage;
+import ch.usi.partyboxbe.model.Device;
+import ch.usi.partyboxbe.service.DevicePresenceService;
 import ch.usi.partyboxbe.service.MeasurementService;
 import ch.usi.partyboxbe.service.SystemStateService;
 import ch.usi.partyboxbe.service.UserService;
@@ -43,9 +45,20 @@ class WebSocketIntegrationTests {
     @Autowired SystemStateService stateService;
     @Autowired JdbcTemplate jdbc;
     @Autowired JsonMapper json;
+    @Autowired DevicePresenceService presenceService;
 
     final List<WebSocketSession> sessions = new ArrayList<>();
     final List<Long> createdUsers = new ArrayList<>();
+
+    /**
+     * Sensore pronto, a prescindere dalla presenza retained sul broker: un A2 vero sullo stesso broker
+     * (o il suo Last Will) farebbe rifiutare i login con sensor_not_ready. Prima di aprire i WebSocket,
+     * così l'eventuale messaggio devices finisce nello snapshot.
+     */
+    @BeforeEach
+    void sensorReady() {
+        presenceService.update(Device.SENSOR, true, true);
+    }
 
     @AfterEach
     void tearDown() throws Exception {

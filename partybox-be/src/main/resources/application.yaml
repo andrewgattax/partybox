@@ -51,7 +51,7 @@ partybox:
     heartbeat: 5s
     status-refresh: 5s
   measurement:
-    timeout: 15s
+    timeout: 30s
   cors:
     # frontend da qualsiasi host della rete, purché sulla porta 5173 (dev server o container)
     allowed-origin-patterns:
@@ -69,5 +69,6 @@ partybox:
       measure-request: alcolbox/measure/request
       measure-result: alcolbox/measure/result
       sensor-status: alcolbox/sensor/status
+      sensor-feedback: alcolbox/sensor/feedback
       nfc-online: alcolbox/nfc/online
       sensor-online: alcolbox/sensor/online

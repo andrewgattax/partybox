@@ -81,7 +81,7 @@ class MeasurementServiceTests {
 
             service.onCardScanned("04:a1:b2:c3");
 
-            assertThat(events).containsExactly(new MeasurementStartedEvent(REQUEST_ID, MARIO));
+            assertThat(events).containsExactly(new MeasurementStartedEvent(REQUEST_ID, MARIO, NOW.plusSeconds(15)));
         }
 
         @Test

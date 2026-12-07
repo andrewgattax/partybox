@@ -20,7 +20,7 @@ class MqttHealthIndicatorTests {
 
     @BeforeEach
     void setUp() {
-        var topics = new MqttProperties.Topics("a", "b", "c", "d", "e", "f", "g", "h", "i");
+        var topics = new MqttProperties.Topics("a", "b", "c", "d", "e", "f", "g", "h", "i", "j");
         indicator = new MqttHealthIndicator(new MqttProperties("tcp://broker:1883", "test", 1, topics));
     }
 

@@ -63,7 +63,7 @@ class WebSocketEventListenerTests {
 
     @Test
     void measurementStarted() {
-        listener.onMeasurementStarted(new MeasurementStartedEvent(REQUEST_ID, MARIO));
+        listener.onMeasurementStarted(new MeasurementStartedEvent(REQUEST_ID, MARIO, NOW.plusSeconds(30)));
 
         verify(registry).broadcast(new WsMeasureStarted(42, "Mario", "Rossi"));
     }

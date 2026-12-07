@@ -3,6 +3,7 @@ package ch.usi.partyboxbe.mqtt.outbound;
 import static org.mockito.Mockito.verify;
 
 import ch.usi.partyboxbe.dto.mqtt.MeasureRequestMessage;
+import ch.usi.partyboxbe.dto.mqtt.SensorFeedbackMessage;
 import ch.usi.partyboxbe.dto.mqtt.NfcFeedbackMessage;
 import ch.usi.partyboxbe.dto.mqtt.NfcStatusMessage;
 import ch.usi.partyboxbe.dto.mqtt.SensorStatusMessage;
@@ -30,7 +31,7 @@ class DevicePublisherTests {
         var topics = new MqttProperties.Topics(
                 "alcolbox/nfc/scan", "alcolbox/nfc/signup", "alcolbox/nfc/status", "alcolbox/nfc/feedback",
                 "alcolbox/measure/request", "alcolbox/measure/result", "alcolbox/sensor/status",
-                "alcolbox/nfc/online", "alcolbox/sensor/online");
+                "alcolbox/sensor/feedback", "alcolbox/nfc/online", "alcolbox/sensor/online");
         var props = new MqttProperties("tcp://localhost:1883", "test", 1, topics);
         publisher = new DevicePublisher(gateway, props, TestJson.mapper());
     }
@@ -87,9 +88,19 @@ class DevicePublisherTests {
 
     @Test
     void measureRequestIsNotRetained() {
-        publisher.publishMeasureRequest(new MeasureRequestMessage(42, REQUEST_ID));
+        publisher.publishMeasureRequest(new MeasureRequestMessage(42, REQUEST_ID, "Mario Rossi", 30));
 
         verify(gateway).publish("alcolbox/measure/request", false,
-                "{\"user_id\":42,\"request_id\":\"" + REQUEST_ID + "\"}");
+                "{\"user_id\":42,\"request_id\":\"" + REQUEST_ID + "\",\"name\":\"Mario Rossi\",\"expires_in_s\":30}");
+    }
+
+    @Test
+    void sensorFeedbackIsNotRetainedAndOmitsNullFields() {
+        publisher.publishSensorFeedback(SensorFeedbackMessage.measured("Mario Rossi", 0.69));
+        verify(gateway).publish("alcolbox/sensor/feedback", false,
+                "{\"result\":\"MEASURED\",\"name\":\"Mario Rossi\",\"mg_l\":0.69}");
+
+        publisher.publishSensorFeedback(SensorFeedbackMessage.measureFailed());
+        verify(gateway).publish("alcolbox/sensor/feedback", false, "{\"result\":\"ERROR\",\"reason\":\"measure_failed\"}");
     }
 }
