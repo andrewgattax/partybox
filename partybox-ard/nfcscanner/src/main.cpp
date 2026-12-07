@@ -1,9 +1,9 @@
 #include <Arduino.h>
+#include <HwWatchdog.h>
 #include <mbed.h>
 
 #include "app/app.h"
 #include "config.h"
-#include "watchdog.h"
 
 // Arduino 1 — lettore NFC (NFC_SPECS.md). Tutta la logica sta in app/; qui solo avvio, watchdog e
 // comandi da seriale.
@@ -73,12 +73,12 @@ void setup() {
   printResetReason();
 
   app::begin();
-  watchdog::start(WATCHDOG_TIMEOUT_MS);
+  hw_watchdog::start(WATCHDOG_TIMEOUT_MS);
   printHelp();
 }
 
 void loop() {
-  watchdog::kick();
+  hw_watchdog::kick();
   readSerial();
   app::loop();
 }

@@ -1,16 +1,12 @@
-#include "wifi_link.h"
+#include "WifiLink.h"
 
 #include <WiFi.h>
 
-#include "config.h"
-
-namespace wifi_link {
-
-bool tryConnect() {
+bool WifiLink::tryConnect() {
   Serial.print("[WIFI] Connessione a ");
-  Serial.println(WIFI_SSID);
-  WiFi.setTimeout(WIFI_CONNECT_TIMEOUT_MS);
-  if (WiFi.begin(WIFI_SSID, WIFI_PASSWORD) != WL_CONNECTED) {
+  Serial.println(cfg_.ssid);
+  WiFi.setTimeout(cfg_.connectTimeoutMs);
+  if (WiFi.begin(cfg_.ssid, cfg_.password) != WL_CONNECTED) {
     Serial.println("[WIFI] Connessione fallita");
     return false;
   }
@@ -19,25 +15,23 @@ bool tryConnect() {
   return true;
 }
 
-bool connected() {
+bool WifiLink::connected() const {
   return WiFi.status() == WL_CONNECTED;
 }
 
-int rssi() {
+int WifiLink::rssi() const {
   return connected() ? (int)WiFi.RSSI() : 0;
 }
 
-String ip() {
+String WifiLink::ip() const {
   if (!connected()) return "";
   IPAddress a = WiFi.localIP();
   return String(a[0]) + "." + a[1] + "." + a[2] + "." + a[3];
 }
 
-String mac() {
+String WifiLink::mac() const {
   // La versione String gestisce l'interfaccia non ancora pronta ("ff:ff:…" invece di un crash).
   String m = WiFi.macAddress();
   m.toUpperCase();
   return m;
 }
-
-}  // namespace wifi_link

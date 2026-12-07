@@ -312,11 +312,11 @@ Note:
 - **Da implementare in BE e simulatori**: `name` ed `expires_in_s` in `measure/request`, il topic
   `sensor/feedback` e il timeout misura a 30 s (oggi 15 s).
 - `request_id` permette al BE di scartare risultati e scan duplicati o scaduti.
-- Presenza (`*/online`): implementata nei simulatori (`partybox-sim/`) e nel firmware di A1; da aggiungere ad A2.
+- Presenza (`*/online`): implementata nei simulatori (`partybox-sim/`) e nel firmware di A1 e A2.
 - Topic e parametri di connessione dei firmware stanno in `<progetto>/include/config.h` (vedi 8).
-- **Stato attuale del firmware A2** (`partybox-ard/ethsensor/`): ascolta il topic
-  `ethsensor`, accetta il payload testuale `MEASURE` e pubblica
-  `Max Value: <mV>` sullo stesso topic. Va migrato al contratto sopra (ETH_SPECS).
+- Firmware di A2 (`partybox-ard/ethsensor/`): implementato secondo il contratto sopra (ETH_SPECS),
+  compreso `sensor/feedback`; finché il BE non lo manda, A2 chiude ogni misura con l'esito rosso di
+  `FEEDBACK_TIMEOUT_MS`.
 
 I nomi negli status e i feedback `REGISTERED`, `CANCELLED`, `MEASURED` e `ERROR measure_failed`
 esistono per il display di A1 (4.6); nome, `expires_in_s` e `sensor/feedback` per il LED e il
@@ -485,7 +485,7 @@ Campi JSON: `mg_l` (numero, 2 decimali) e `percent` (intero 0–100); nella clas
 
 ## 7. Decisioni aperte
 
-- Pin del LED di A2. L'hardware di A1 è deciso: PN532 in I²C, LED RGB in PWM, OLED Waveshare in SPI (NFC_SPECS 2).
+- Pin del LED di A2: provvisori come A1 (`D5`, `D4`, `D3`), da confermare. A2 ha un OLED SSD1306 128×64 in I²C (ETH_SPECS 2). L'hardware di A1 è deciso: PN532 in I²C, LED RGB in PWM, OLED Waveshare in SPI (NFC_SPECS 2).
 - Criterio di classifica: implementata l'ultima misura per utente (prima era il max
   assoluto); classifica per serata da valutare.
 - Calibrazione: la conversione mV → mg/l (6b) è inventata; va tarata sul sensore reale.

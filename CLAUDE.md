@@ -12,10 +12,12 @@ La storia dei vecchi repo separati è conservata sotto ogni sottocartella (`git 
 
 - `partybox-ard/` — firmware. Due progetti PlatformIO separati, entrambi per Portenta H7 (M7); i comandi
   `pio` vanno lanciati dentro il progetto (o con `-d`):
-  - `partybox-ard/ethsensor/` — Arduino 2, sensore etanolo con LED RGB e display OLED SSD1306 128×64 in I²C
-    (implementato col protocollo vecchio, da migrare). Misura = soffio continuo di `BLOW_TIME_MS` sopra
-    linea di base + soglia; senza soffio non pubblica nulla. Timeout deciso dal BE (30 s, `expires_in_s` nel
-    comando), esito su `sensor/feedback` (da implementare in BE e simulatori). **Specifiche: `ethsensor/ETH_SPECS.md`**.
+  - `partybox-ard/ethsensor/` — Arduino 2, sensore etanolo con LED RGB e display OLED SSD1306 128×64 in I²C:
+    firmware implementato secondo il contratto (presenza con `ready`, warm-up, linea di base, macchina a
+    stati, schermate in `ethsensor/lib/EthDisplay`, watchdog, comandi seriali `status`, `restart`). Misura =
+    soffio continuo di `BLOW_TIME_MS` sopra linea di base + soglia; senza soffio non pubblica nulla. Timeout
+    deciso dal BE (30 s, `expires_in_s` nel comando), esito su `sensor/feedback` (da implementare in BE e
+    simulatori). Compila; da provare sulla scheda. **Specifiche: `ethsensor/ETH_SPECS.md`**.
   - `partybox-ard/nfcscanner/` — Arduino 1, lettore NFC con LED e display OLED: firmware implementato secondo il
     contratto (MQTT con Last Will e presenza, macchina a stati, schermate, watchdog, comandi seriali `status`,
     `shutdown`, `restart`). Librerie solo di A1 in `nfcscanner/lib/` (`NfcReader`, `OledDisplay`). Provato sulla
@@ -23,13 +25,14 @@ La storia dei vecchi repo separati è conservata sotto ogni sottocartella (`git 
   - `partybox-ard/nfctest/` — prova isolata (niente WiFi/MQTT) di lettore NFC PN532 in I2C, LED RGB in PWM e
     display OLED in SPI.
   - `partybox-ard/lib/` — librerie condivise dai progetti (`lib_extra_dirs = ../lib`, vedi `lib/README.md`):
-    `StatusLed` (LED RGB in PWM 8 bit, sempre in respiro; colori dall'enum `LedColor`; unica API
+    `NetLink` (`WifiLink` e `MqttLink`: tentativi singoli, Last Will, presenza, iscrizioni passate dal
+    progetto), `HwWatchdog`, `StatusLed` (LED RGB in PWM 8 bit, sempre in respiro; colori dall'enum `LedColor`; unica API
     `setColor(colore[, coloreLampi])`, con 3 lampi veloci prima di cambiare; animazioni su un `rtos::Thread`)
     e `LedConsole` (comandi da seriale per provarlo). Le librerie non
     contengono pin né tempi: li passa il progetto dal suo `config.h`.
   - Stati, colori del LED ed esiti (3 lampi) e contratto comuni: PROJECT_SPECS §4–5. Hardware di A1 noto
     (NFC_SPECS §2): lettore PN532 in I2C e LED RGB in PWM (provati in `nfctest/`), OLED Waveshare 1.5" SSD1327
-    in SPI con U8g2 (in `nfctest/`, da provare sull'hardware). I pin del LED di A2 sono ancora "DA COMPILARE". Niente buzzer né tasto di spegnimento (solo il comando seriale `shutdown`). Le proposte iniziali
+    in SPI con U8g2 (in `nfctest/`, da provare sull'hardware). I pin del LED di A2 sono provvisori come A1 (`D5`/`D4`/`D3`, da confermare). Niente buzzer né tasto di spegnimento (solo il comando seriale `shutdown`). Le proposte iniziali
     sono tutte confermate (sezione "Decisioni confermate" di ogni `*_SPECS.md`); la parte di contratto
     che richiedono (`rank`, `SIGNUP` ripubblicato ogni 5 s, `ready` del sensore con login rifiutato,
     `baseline_mv`) è già implementata in BE, simulatori e dashboard.
@@ -116,7 +119,7 @@ La storia dei vecchi repo separati è conservata sotto ogni sottocartella (`git 
 
 - Lingua: commenti e log nel codice esistente sono in italiano; mantenere lo stesso stile.
 - Firmware: niente `delay()` lunghi nel `loop()` — logica non bloccante (vedi `sensors/ethanol.cpp`),
-  moduli separati per rete (`src/net/`) e sensori (`src/sensors/`), config centralizzata in `<progetto>/include/config.h`.
+  rete nella libreria condivisa `lib/NetLink`, sensori in `src/sensors/`, config centralizzata in `<progetto>/include/config.h`.
 - I messaggi MQTT/WebSocket devono seguire il contratto in PROJECT_SPECS.md; se serve cambiarlo,
   aggiornare prima il documento.
 - `config.h` contiene credenziali WiFi: è ignorato da git, non copiarle altrove né in output pubblici.

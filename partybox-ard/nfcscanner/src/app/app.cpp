@@ -5,10 +5,11 @@
 #include <OledDisplay.h>
 
 #include "config.h"
-#include "net/mqtt_link.h"
-#include "net/wifi_link.h"
+#include <HwWatchdog.h>
+#include <MqttLink.h>
+#include <WifiLink.h>
+
 #include "ui/led.h"
-#include "watchdog.h"
 
 namespace app {
 
@@ -19,6 +20,11 @@ constexpr unsigned long DEBUG_LINE_MS = 1000;    // aggiornamento della riga di 
 
 NfcReader reader;
 OledDisplay display;
+WifiLink wifi;
+MqttLink mqtt;
+
+const char* const SUBSCRIPTIONS[] = {TOPIC_NFC_STATUS, TOPIC_NFC_FEEDBACK};
+constexpr const char* ONLINE_TRUE = "{\"online\":true}";
 
 // ---- Ultimo status ricevuto dal BE (PROJECT_SPECS §4.2) ----
 enum class BeState : uint8_t { IDLE, SIGNUP, BUSY };
@@ -95,8 +101,8 @@ void clearOutcome() {
 
 LocalState computeLocal() {
   if (!wifiTried) return LocalState::BOOT;
-  if (!wifi_link::connected()) return LocalState::WIFI_CONNECTING;
-  if (!mqtt_link::connected()) return LocalState::MQTT_CONNECTING;
+  if (!wifi.connected()) return LocalState::WIFI_CONNECTING;
+  if (!mqtt.connected()) return LocalState::MQTT_CONNECTING;
   if (!status.valid) return LocalState::WAITING_STATUS;
   switch (status.state) {
     case BeState::IDLE: return LocalState::IDLE;
@@ -165,7 +171,7 @@ ScreenData currentScreen() {
     case LocalState::MQTT_CONNECTING:
       d.screen = Screen::MQTT;
       d.text = String(MQTT_BROKER) + ":" + MQTT_PORT;
-      d.text2 = wifi_link::ip();
+      d.text2 = wifi.ip();
       return d;
     case LocalState::WAITING_STATUS:
       d.screen = Screen::WAIT;
@@ -211,7 +217,7 @@ void render() {
   if (DEBUG_DISPLAY && millis() - lastDebugLine >= DEBUG_LINE_MS) {
     lastDebugLine = millis();
     String line = localStateName(local);
-    if (wifi_link::connected()) line += " " + String(wifi_link::rssi()) + "dBm";
+    if (wifi.connected()) line += " " + String(wifi.rssi()) + "dBm";
     if (lastUid.length()) line += " " + lastUid;
     display.setDebugLine(line);
   }
@@ -230,18 +236,18 @@ void updateConnection() {
   const unsigned long now = millis();
   if (!wifiTried && now - bootAt < BOOT_SCREEN_MS) return;
 
-  if (!wifi_link::connected()) {
+  if (!wifi.connected()) {
     if (wifiTried && now - lastWifiAttempt < RETRY_DELAY_MS) return;
     wifiTried = true;
     wifiAttempts++;
     refreshNow();  // S-WIFI con il numero del tentativo, LED rosso
-    watchdog::kick();
-    const bool ok = wifi_link::tryConnect();
-    watchdog::kick();
+    hw_watchdog::kick();
+    const bool ok = wifi.tryConnect();
+    hw_watchdog::kick();
     lastWifiAttempt = millis();
     if (ok) wifiAttempts = 0;
     if (mac.length() == 0 || mac.startsWith("FF:FF")) {
-      mac = wifi_link::mac();
+      mac = wifi.mac();
       if (!mac.startsWith("FF:FF")) {
         Serial.print("[WIFI] MAC ");
         Serial.println(mac);
@@ -251,21 +257,21 @@ void updateConnection() {
     return;
   }
 
-  if (!mqtt_link::connected()) {
+  if (!mqtt.connected()) {
     if (mqttTried && now - lastMqttAttempt < RETRY_DELAY_MS) return;
     mqttTried = true;
     refreshNow();  // S-MQTT, LED arancione
-    watchdog::kick();
+    hw_watchdog::kick();
     // WAITING_STATUS finché non arriva lo status retained. Va azzerato PRIMA: subscribe() aspetta il
     // SUBACK chiamando poll(), quindi lo status retained arriva (ed è già elaborato) dentro tryConnect().
     status.valid = false;
-    mqtt_link::tryConnect();
-    watchdog::kick();
+    mqtt.tryConnect(ONLINE_TRUE);
+    hw_watchdog::kick();
     lastMqttAttempt = millis();
     return;
   }
 
-  mqtt_link::poll();
+  mqtt.poll();
 }
 
 // ---- Card (NFC_SPECS §6.3) ----
@@ -286,13 +292,13 @@ void onCard(const char* uid) {
     case LocalState::IDLE:
     case LocalState::BUSY:  // in BUSY il BE risponde con il feedback BUSY
       serializeJson(doc, payload);
-      mqtt_link::publish(TOPIC_NFC_SCAN, payload);
+      mqtt.publish(TOPIC_NFC_SCAN, payload);
       break;
     case LocalState::SIGNUP:
       // Si pubblica anche con il countdown locale a 0: decide il BE.
       doc["request_id"] = status.requestId;
       serializeJson(doc, payload);
-      mqtt_link::publish(TOPIC_NFC_SIGNUP, payload);
+      mqtt.publish(TOPIC_NFC_SIGNUP, payload);
       break;
     default:  // BOOT, WIFI, MQTT, WAITING_STATUS: senza connessione o status non si pubblica
       Serial.println("[NFC] Non connesso: card ignorata");
@@ -488,7 +494,19 @@ void begin() {
   reader.begin(ncfg);
   nfcOk = reader.ready();
 
-  mqtt_link::begin(onMessage);
+  wifi.begin({WIFI_SSID, WIFI_PASSWORD, WIFI_CONNECT_TIMEOUT_MS});
+
+  MqttLink::Config mcfg;
+  mcfg.broker = MQTT_BROKER;
+  mcfg.port = MQTT_PORT;
+  mcfg.clientId = MQTT_CLIENT_ID;
+  mcfg.keepAliveS = MQTT_KEEPALIVE_S;
+  mcfg.connectTimeoutMs = MQTT_CONNECT_TIMEOUT_MS;
+  mcfg.bufferSize = MQTT_BUFFER_SIZE;
+  mcfg.onlineTopic = TOPIC_NFC_ONLINE;
+  mcfg.subscriptions = SUBSCRIPTIONS;
+  mcfg.subscriptionCount = sizeof(SUBSCRIPTIONS) / sizeof(SUBSCRIPTIONS[0]);
+  mqtt.begin(mcfg, onMessage);
 }
 
 void loop() {
@@ -523,7 +541,7 @@ void shutdown() {
   Serial.println("[APP] Spegnimento ordinato");
   off = true;
   ui_led::showOff();
-  mqtt_link::shutdown();
+  mqtt.shutdown();
   render();
   display.update();
 }
@@ -544,10 +562,10 @@ void printStatus() {
   Serial.print(" · NFC ");
   Serial.print(nfcOk ? "ok" : "non trovato");
   Serial.print(" · WiFi ");
-  if (wifi_link::connected()) {
-    Serial.print(wifi_link::ip());
+  if (wifi.connected()) {
+    Serial.print(wifi.ip());
     Serial.print(" ");
-    Serial.print(wifi_link::rssi());
+    Serial.print(wifi.rssi());
     Serial.print(" dBm");
   } else {
     Serial.print("no");
@@ -562,7 +580,7 @@ void printStatus() {
   Serial.print(ui_led::frames());
   Serial.print(" giri)");
   Serial.print(" · broker ");
-  Serial.print(mqtt_link::connected() ? "ok" : "no");
+  Serial.print(mqtt.connected() ? "ok" : "no");
   if (lastUid.length()) {
     Serial.print(" · ultimo UID ");
     Serial.print(lastUid);

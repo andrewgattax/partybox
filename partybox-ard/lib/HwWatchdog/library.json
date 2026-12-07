@@ -1,0 +1,7 @@
+{
+  "name": "HwWatchdog",
+  "version": "0.1.0",
+  "description": "Watchdog hardware di mbed (Portenta H7)",
+  "frameworks": "arduino",
+  "platforms": "ststm32"
+}

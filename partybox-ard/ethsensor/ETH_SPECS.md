@@ -5,7 +5,12 @@ MQTT vengono da [`PROJECT_SPECS.md`](../../PROJECT_SPECS.md) (sezioni 3, 4 e 5):
 dice **come A2 reagisce** a ogni evento, LED e display compresi. Se cambia il contratto si
 aggiorna prima PROJECT_SPECS, poi questo file.
 
-Legenda: **DA COMPILARE** = dipende dall'hardware, ancora sconosciuto.
+Legenda: **DA CONFERMARE** = valore provvisorio, da verificare sull'hardware.
+
+**Stato**: firmware implementato secondo queste specifiche e compilato (`pio run`); da provare sulla
+scheda. Il BE e i simulatori non mandano ancora `name`, `expires_in_s` e `sensor/feedback` (PROJECT_SPECS 5):
+finché non lo fanno A2 usa `MEASURE_TIMEOUT_FALLBACK_S` e chiude ogni misura con l'esito rosso di
+`FEEDBACK_TIMEOUT_MS`.
 
 ## 1. Ruolo
 
@@ -25,8 +30,8 @@ Legenda: **DA COMPILARE** = dipende dall'hardware, ancora sconosciuto.
 |------------|---------|-------------------|----------|
 | MCU | Arduino **Portenta H7**, core M7 | — | framework Arduino (mbed), PlatformIO `portenta_h7_m7`; WiFi integrato |
 | Sensore etanolo | **DFRobot SEN0569** (Fermion MEMS EtOH) | Analogico su `A0`; `VCC`→`3V3`, `GND`→`GND` | — (Alimentare a **3.3 V**, non 5 V. Warm-up > 5 min) |
-| LED di stato | LED RGB (come A1) | PWM 8 bit, tre pin PWM DA COMPILARE (in `config.h`) | `StatusLed`, condivisa in `../lib/` (2.1) |
-| Display OLED | Modulo OLED **SSD1306** monocromatico, 128×64 (0,96") — dimensione da confermare | **I²C**: `SDA`→`D11`, `SCL`→`D12`, `VCC`→`3V3`, `GND`→`GND`; indirizzo `0x3C` (2.2) | `olikraus/U8g2` in `lib_deps` |
+| LED di stato | LED RGB (come A1) | PWM 8 bit: `R`→`D5`, `G`→`D4`, `B`→`D3` come A1, DA CONFERMARE | `StatusLed`, condivisa in `../lib/` (2.1) |
+| Display OLED | Modulo OLED **SSD1306** monocromatico, 128×64 (0,96") | **I²C**: `SDA`→`D11`, `SCL`→`D12`, `VCC`→`3V3`, `GND`→`GND`; indirizzo `0x3C` (2.2) | `olikraus/U8g2` in `lib_deps` |
 
 Tutti i pin e gli indirizzi stanno in `include/config.h` (3), mai nel codice.
 
@@ -44,7 +49,7 @@ vede subito. Nessuna modifica a `StatusLed`.
 ### 2.2 Display OLED (SSD1306, I²C)
 
 Il modulo SSD1306 più comune è 128×64 con indirizzo I²C `0x3C` (alcuni `0x3D`, scelto con un
-ponticello sul retro). Se il modulo fosse 128×32 cambiano solo il costruttore di U8g2 e le bozze di 7.2.
+ponticello sul retro). Se il display non risponde all'avvio, A2 lo scrive sul seriale e continua senza.
 
 - **Bus**: `Wire` del Portenta (`D11` SDA, `D12` SCL, gli stessi del PN532 di A1). Il bus è solo
   del display. Velocità `OLED_I2C_HZ` (400 kHz).
@@ -52,7 +57,8 @@ ponticello sul retro). Se il modulo fosse 128×32 cambiano solo il costruttore d
   `loop()` fermo. Accettabile, ma si ridisegna solo quando serve (7.1): mai a ogni `loop()`.
   Durante `MEASURING` il campionamento (un campione ogni `SAMPLE_INTERVAL_MS`, 100 ms) è guidato da
   `millis()`, quindi un ridisegno ritarda al massimo un campione di 25 ms, senza perderlo.
-- **Libreria**: U8g2 con buffer intero:
+- **Libreria**: U8g2 con buffer intero, incapsulata in `lib/EthDisplay/` (4). Prima di `begin()` si
+  controlla l'ACK all'indirizzo, perché U8g2 non lo fa:
 
 ```cpp
 U8G2_SSD1306_128X64_NONAME_F_HW_I2C oled(U8G2_R0, U8X8_PIN_NONE);
@@ -79,28 +85,31 @@ Si parte da `include/config.example.h` (versionato) e lo si copia in `include/co
 |--------|----------|
 | WiFi | `WIFI_SSID`, `WIFI_PASSWORD` |
 | MQTT | `MQTT_BROKER`, `MQTT_PORT`, `MQTT_CLIENT_ID` (unico sul broker), `MQTT_KEEPALIVE_S`, `MQTT_BUFFER_SIZE` |
-| Topic | `TOPIC_MEASURE_REQUEST`, `TOPIC_MEASURE_RESULT`, `TOPIC_SENSOR_STATUS`, `TOPIC_SENSOR_FEEDBACK`, `TOPIC_SENSOR_ONLINE` (già compilati, PROJECT_SPECS 5); `MQTT_TOPIC` è quello del protocollo vecchio, da togliere con la migrazione (9) |
-| Tempi | `RETRY_DELAY_MS`, `BLINK_FAST_MS` (lampi di un esito), `BREATH_PERIOD_MS`, `BREATH_MIN_PERCENT`, `WARMUP_MS`, `MEASURE_TIMEOUT_FALLBACK_S` (6.3), `FEEDBACK_TIMEOUT_MS` (6.5), `WATCHDOG_TIMEOUT_MS`; `MEASURE_DURATION_MS` solo per il firmware attuale (finestra fissa, da togliere con la migrazione) |
+| Topic | `TOPIC_MEASURE_REQUEST`, `TOPIC_MEASURE_RESULT`, `TOPIC_SENSOR_STATUS`, `TOPIC_SENSOR_FEEDBACK`, `TOPIC_SENSOR_ONLINE` (già compilati, PROJECT_SPECS 5) |
+| Tempi | `RETRY_DELAY_MS`, `WIFI_CONNECT_TIMEOUT_MS`, `MQTT_CONNECT_TIMEOUT_MS` (un tentativo, bloccante), `BLINK_FAST_MS` (lampi di un esito), `BREATH_PERIOD_MS`, `BREATH_MIN_PERCENT`, `WARMUP_MS`, `MEASURE_TIMEOUT_FALLBACK_S` (6.3), `FEEDBACK_TIMEOUT_MS` (6.5), `WATCHDOG_TIMEOUT_MS` (20 s, come A1: più di un tentativo di WiFi con la scansione delle reti) |
 | Soffio | `SAMPLE_INTERVAL_MS`, `N_AVG_VALUE_SMOOTHING`, `BLOW_THRESHOLD_MV`, `BLOW_TIME_MS` (6.4) |
 | Linea di base | `BASELINE_INTERVAL_MS`, `BASELINE_SAMPLES` (6.6) |
-| Display | `DISPLAY_FEEDBACK_MS`, `DISPLAY_RESULT_MS`, `SCROLL_STEP_MS`, `OLED_DIM_AFTER_MS`, `OLED_SHIFT_EVERY_MS` (7) |
+| Display | `DISPLAY_FEEDBACK_MS`, `DISPLAY_RESULT_MS`, `SCROLL_STEP_MS`, `OLED_FRAME_MS` (animazione di attesa), `OLED_MIN_REDRAW_MS` (al massimo un ridisegno ogni 200 ms, tranne i cambi di schermata), `OLED_DIM_AFTER_MS`, `OLED_SHIFT_EVERY_MS` (7) |
 | Debug | `SERIAL_BAUD`, `DEBUG_DISPLAY`, `FIRMWARE_VERSION` |
-| Hardware | `LED_PIN_R`, `LED_PIN_G`, `LED_PIN_B`, `LED_COMMON_ANODE`: DA COMPILARE (commentati nel file); `OLED_I2C_ADDR`, `OLED_I2C_HZ` (2.2). Il pin del sensore (`A0`) sta in `src/sensors/ethanol.cpp` |
+| Hardware | `LED_PIN_R`, `LED_PIN_G`, `LED_PIN_B`, `LED_COMMON_ANODE` (DA CONFERMARE, 2); `OLED_I2C_ADDR`, `OLED_I2C_HZ` (2.2). Il pin del sensore (`A0`) sta in `src/sensors/ethanol.cpp` |
 
 ## 4. Struttura del firmware
 
-Esistente, da estendere (CLAUDE.md, "Convenzioni": niente `delay()` lunghi nel `loop()`):
+Come A1 (CLAUDE.md, "Convenzioni"): niente `delay()` lunghi nel `loop()`, tutto non bloccante con
+`millis()`. Le uniche chiamate bloccanti sono i tentativi di connessione (6.1, LED e display aggiornati
+subito prima) e i ridisegni del display (~25 ms).
 
-| Modulo | Cosa fa |
-|--------|---------|
-| `src/net/` | WiFi e MQTT. Da rendere **non bloccanti** (oggi `connect()` cicla con `delay(RETRY_DELAY_MS)`) e da estendere con Last Will, presenza, più topic |
-| `src/sensors/ethanol` | Campionamento non bloccante (c'è già): un campione ogni `SAMPLE_INTERVAL_MS`, media mobile su `N_AVG_VALUE_SMOOTHING` campioni. Da aggiungere `abort()`, il rilevamento del soffio continuo (6.4) e la lettura della linea di base (6.6) |
-| `src/ui/display` | Nuovo: schermate di 7.2 da una struttura dati; ridisegna solo se cambia (o per countdown e barre) |
-| `src/app/` | Nuovo: macchina a stati (stato locale, status del BE, misura in corso, attesa dell'esito); decide LED e schermata (priorità di 7.1) |
-| `src/main.cpp` | `setup()` (watchdog compreso) e `loop()` che chiama gli `update()` e rinfresca il watchdog |
+| File | Cosa fa |
+|------|---------|
+| `../lib/NetLink/` | Libreria condivisa con A1. `WifiLink`: un tentativo di connessione WiFi (bloccante, con timeout), RSSI, IP. `MqttLink`: Last Will, connessione, iscrizioni, presenza, publish, `poll()` |
+| `../lib/StatusLed/` | Libreria condivisa con A1: LED (2.1) |
+| `../lib/HwWatchdog/` | Libreria condivisa con A1: watchdog hardware di mbed |
+| `lib/EthDisplay/` | Libreria di A2: display (2.2). Disegna le schermate di 7.2 da una `ScreenData`; ridisegna solo se cambia (al massimo ogni `OLED_MIN_REDRAW_MS`, tranne i cambi di schermata); animazione di attesa, scorrimento dei nomi, anti burn-in, riga di debug |
+| `src/sensors/ethanol` | Campionamento non bloccante su `A0`, solo durante un'attività: linea di base (6.6) oppure soffio con media mobile, soglia, soffio continuo e massimo (6.4) |
+| `src/app/` | Macchina a stati (`app.cpp`): stato locale, ultimo status del BE, riscaldamento, misura in corso e attesa dell'esito; decide quando riprovare la connessione, cosa pubblicare, LED e schermata (priorità di 7.1) |
+| `src/main.cpp` | `setup()`, watchdog, comandi da seriale (9), `loop()` → `app::loop()` |
 
-Il LED usa direttamente `StatusLed` (2.1). Se il display cresce come quello di
-A1, la parte di disegno può diventare una libreria di A2 in `lib/` (come `OledDisplay` di A1).
+Le librerie non leggono `config.h`: pin e tempi li passa `src/` con le loro `Config`.
 
 Dati in memoria: `localState` (`BOOT` · `WIFI_CONNECTING` · `MQTT_CONNECTING` · `WAITING_STATUS`
 · `WARMUP` · `IDLE` · `MEASURING`, PROJECT_SPECS 4.4); ultimo status del BE (`state`, `user_id`,
@@ -111,11 +120,10 @@ ultimo risultato (nome, mg/l); esito in corso con la sua scadenza.
 ### Campionamento
 
 - Un campione ogni `SAMPLE_INTERVAL_MS` (100 ms) da `A0`, ADC a 12 bit (`analogReadResolution(12)`),
-  convertito in mV con riferimento 3300 mV (già implementato).
+  convertito in mV con riferimento 3300 mV.
 - **Media mobile** sugli ultimi `N_AVG_VALUE_SMOOTHING` campioni (8): il sensore MEMS è rumoroso,
-  così né la soglia né il massimo dipendono da un picco di rumore (già implementata con `AVG_WINDOW`,
-  da portare in `config.h`). A inizio misura la media riparte: finché i campioni sono meno di N, si
-  fa la media di quelli che ci sono.
+  così né la soglia né il massimo dipendono da un picco di rumore (massimo 32 campioni). A inizio
+  misura la media riparte: finché i campioni sono meno di N, si fa la media di quelli che ci sono.
 - Risultato: il **massimo** della media mobile durante il soffio valido (6.4), intero in mV,
   limitato a 0–3300 (il BE scarta valori fuori range).
 
@@ -149,13 +157,15 @@ i codici di 7 (`S…`). "Esito" = 3 lampi del colore indicato (750 ms) e scherma
 | Evento | Reazione | LED | Schermata |
 |--------|----------|-----|-----------|
 | Accensione | Init di LED, display e ADC, parte il conto del warm-up, connessione WiFi | ⚪ bianco | `S-BOOT` |
-| Init del display fallita (`oled.begin()` falso) | Continua senza display, solo LED e seriale | come lo stato | — |
+| Display assente (nessun ACK all'indirizzo) o init fallita | Continua senza display, solo LED e seriale | come lo stato | — |
 | WiFi assente o caduto | `WIFI_CONNECTING`, riprova ogni `RETRY_DELAY_MS` | 🔴 rosso | `S-WIFI` |
 | Broker non raggiungibile o connessione persa | `MQTT_CONNECTING`, riprova ogni `RETRY_DELAY_MS` | 🟠 arancione | `S-MQTT` |
 | Connesso, warm-up non finito | `WARMUP` (iscrizioni e presenza `ready: false` già fatte) | 🟣 viola | `S-WARMUP` |
 | Connesso, nessuno status ancora ricevuto | `WAITING_STATUS` | 🩵 ciano | `S-WAIT` |
-| Warm-up finito | Presenza `ready: true`; prima linea di base (6.6); passa allo stato dell'ultimo status ricevuto (o `WAITING_STATUS`) | come lo stato | come lo stato |
+| `WARMUP_MS` passati | Prima linea di base (6.6, ~1,6 s); `S-WARMUP` mostra `Linea di base...` | 🟣 viola | `S-WARMUP` |
+| Prima linea di base letta | Sensore pronto: presenza `ready: true` (se connesso; altrimenti alla connessione); passa allo stato dell'ultimo status ricevuto (o `WAITING_STATUS`) | come lo stato | come lo stato |
 | `loop()` bloccato oltre `WATCHDOG_TIMEOUT_MS` | Il watchdog hardware riavvia la scheda (log al riavvio: causa reset); il warm-up riparte | ⚪ bianco | `S-BOOT` |
+| Connessione persa durante una misura | Misura annullata senza esito (il risultato non si potrebbe pubblicare; il BE va in timeout); LED e schermata della connessione | 🔴 / 🟠 | `S-WIFI` / `S-MQTT` |
 | Riconnessione | Come sopra; lo status retained riallinea A2 | — | — |
 
 Il warm-up vale dall'accensione, anche se nel frattempo WiFi o broker cadono. Durante una
@@ -325,22 +335,23 @@ WiFi; in `MEASURING` media corrente e soglia in mV (`812/360 mV`), utili per tar
 - **Watchdog** hardware.
 - **ArduinoJson** per il parsing, **U8g2** per il display.
 
-## 9. Migrazione dal firmware attuale
+## 9. Seriale
 
-Oggi A2 ascolta il topic `ethsensor`, accetta il testo `MEASURE` e risponde `Max Value: <mV>`
-sullo stesso topic. Da fare:
+Log a `SERIAL_BAUD`, una riga per evento con prefisso del modulo: `[WIFI]`, `[MQTT]`, `[ETH]`
+(sensore: linea di base, soglia, sopra/sotto soglia, risultato), `[APP]` (cambi di stato:
+`IDLE -> MEASURING`), `[UI]`. Ogni messaggio MQTT ricevuto o pubblicato va loggato con topic e payload
+(`[MQTT] <- …`, `[MQTT] -> …`). Mai le credenziali WiFi.
 
-1. Topic e payload JSON del contratto (5), con `user_id`, `request_id`, nome ed `expires_in_s`.
-2. Presenza con Last Will (`TOPIC_SENSOR_ONLINE`).
-3. Iscrizione a `sensor/status` e `sensor/feedback`, macchina a stati (6).
-4. Warm-up (`WARMUP_MS`) con presenza `ready`; LED con `StatusLed` (2.1).
-5. Soffio continuo, linea di base, attesa dell'esito (6.4–6.6).
-6. Display (7).
-7. Connessioni WiFi e MQTT non bloccanti; watchdog.
-8. Togliere `MQTT_TOPIC` e `MEASURE_DURATION_MS` da `config.h` e `config.example.h`.
+Comandi (una parola per riga, invio): `status` (stato, schermata, WiFi con IP e RSSI, broker, colore del
+LED e giri del suo thread; riscaldamento, linea di base e misura in corso con media, soglia e secondi
+rimasti) · `restart` (riavvio software) · `help`.
 
-Nel BE e nei simulatori (PROJECT_SPECS 5): `name` ed `expires_in_s` in `measure/request`, topic
-`sensor/feedback`, timeout misura a 30 s.
+Il firmware vecchio (topic `ethsensor`, testo `MEASURE`, risposta `Max Value: <mV>`) è stato sostituito:
+nel `config.h` locale `MQTT_TOPIC`, `MEASURE_DURATION_MS`, `COUNTDOWN_MS`, `MEASURE_MAX_MS` e `BLOW_*`
+vecchi non servono più.
+
+Nel BE e nei simulatori resta da fare (PROJECT_SPECS 5): `name` ed `expires_in_s` in `measure/request`,
+topic `sensor/feedback`, timeout misura a 30 s.
 
 ## 10. Prove
 
@@ -356,7 +367,7 @@ docker exec partybox-mosquitto mosquitto_pub -r -t alcolbox/sensor/status -m '{"
 Checklist:
 - [ ] Ogni riga di 6 prodotta almeno una volta, con LED e schermata attesi.
 - [ ] Avvio: `S-BOOT`, `S-WIFI`, `S-MQTT`, `S-WARMUP` con il tempo che scende, poi `S-IDLE`.
-- [ ] Presenza `ready: false` all'accensione, `ready: true` dopo `WARMUP_MS`.
+- [ ] Presenza `ready: false` all'accensione, `ready: true` dopo `WARMUP_MS` e la prima linea di base.
 - [ ] `MEASURING`: LED blu, arancione appena si soffia, di nuovo blu appena si smette.
 - [ ] Soffio interrotto prima di `BLOW_TIME_MS`: nessun risultato, la barra del soffio riparte.
 - [ ] Soffio continuo di `BLOW_TIME_MS`: risultato pubblicato, `S-SENT`; con `MEASURED` 3 lampi verdi e `IDLE` verde.

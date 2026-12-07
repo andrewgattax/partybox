@@ -210,11 +210,10 @@ il poll del lettore (`NFC_POLL_TIMEOUT_MS`).
 | `lib/NfcReader/` | Libreria di A1: lettore PN532 (2.1). Init con nuovi tentativi, polling, UID in esadecimale, card appoggiata e debounce, controllo periodico |
 | `lib/OledDisplay/` | Libreria di A1: display (2.3). Disegna le schermate di 7.2 da una `ScreenData`; ridisegna solo se cambia; animazione di attesa, scorrimento dei nomi, anti burn-in, riga di debug |
 | `../lib/StatusLed/` | Libreria condivisa con A2: LED (2.2) |
-| `src/net/wifi_link` | Un tentativo di connessione WiFi (bloccante, con timeout), RSSI, IP, MAC |
-| `src/net/mqtt_link` | Last Will, connessione, iscrizioni, `online: true`, publish, `poll()`, spegnimento ordinato |
+| `../lib/NetLink/` | Libreria condivisa con A2. `WifiLink`: un tentativo di connessione WiFi (bloccante, con timeout), RSSI, IP, MAC. `MqttLink`: Last Will, connessione, iscrizioni, presenza `online: true`, publish, `poll()`, spegnimento ordinato |
+| `../lib/HwWatchdog/` | Libreria condivisa con A2: watchdog hardware di mbed |
 | `src/ui/led` | Stato locale → colore, esiti → `setColor(colore, coloreEsito)` (PROJECT_SPECS 4.5) |
 | `src/app/` | Macchina a stati (`app.cpp`): stato locale, ultimo status del BE, esiti, attesa dei feedback; decide quando riprovare la connessione, cosa pubblicare, LED e schermata (priorità di 7.1) |
-| `src/watchdog.h` | Watchdog hardware di mbed |
 | `src/main.cpp` | `setup()`, watchdog, comandi da seriale (8), `loop()` → `app::loop()` |
 
 Le librerie non leggono `config.h`: pin e tempi li passa `src/` con le loro `Config`.

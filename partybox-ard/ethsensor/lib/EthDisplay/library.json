@@ -1,0 +1,10 @@
+{
+  "name": "EthDisplay",
+  "version": "0.1.0",
+  "description": "Display OLED SSD1306 128x64 in I2C di A2: schermate di ETH_SPECS.md §7",
+  "frameworks": "arduino",
+  "platforms": "ststm32",
+  "dependencies": {
+    "olikraus/U8g2": "^2.36.2"
+  }
+}

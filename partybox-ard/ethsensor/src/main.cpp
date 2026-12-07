@@ -1,48 +1,82 @@
 #include <Arduino.h>
+#include <HwWatchdog.h>
+#include <mbed.h>
 
+#include "app/app.h"
 #include "config.h"
-#include "net/mqtt_manager.h"
-#include "net/wifi_manager.h"
-#include "sensors/ethanol.h"
 
-void handleMessage(const String& topic, const String& payload) {
-  Serial.print("[MQTT] '");
-  Serial.print(topic);
-  Serial.print("': ");
-  Serial.println(payload);
+// Arduino 2 — sensore etanolo (ETH_SPECS.md). Tutta la logica sta in app/; qui solo avvio, watchdog e
+// comandi da seriale.
 
-  String cmd = payload;
-  cmd.trim();  // tollera newline/spazi (es. da mosquitto_pub o terminali)
+namespace {
 
-  if (cmd == "MEASURE") {
-    if (ethanol::startMeasurement(MEASURE_DURATION_MS)) {
-      Serial.println("[ETH] Measurement started");
-    } else {
-      Serial.println("[ETH] Measurement already in progress, ignored");
+String serialLine;
+
+void printHelp() {
+  Serial.println("Comandi: status · restart · help");
+}
+
+void handleCommand(String cmd) {
+  cmd.trim();
+  cmd.toLowerCase();
+  if (cmd.length() == 0) return;
+  if (cmd == "status") {
+    app::printStatus();
+  } else if (cmd == "restart") {
+    Serial.println("[APP] Riavvio");
+    delay(100);
+    NVIC_SystemReset();
+  } else if (cmd == "help") {
+    printHelp();
+  } else {
+    Serial.print("Comando sconosciuto: ");
+    Serial.println(cmd);
+    printHelp();
+  }
+}
+
+// Legge il seriale senza bloccare: un comando per riga.
+void readSerial() {
+  while (Serial.available()) {
+    const char c = Serial.read();
+    if (c == '\n' || c == '\r') {
+      handleCommand(serialLine);
+      serialLine = "";
+    } else if (serialLine.length() < 32) {
+      serialLine += c;
     }
   }
 }
+
+void printResetReason() {
+  Serial.print("[APP] Avvio, causa del reset: ");
+  switch (mbed::ResetReason::get()) {
+    case RESET_REASON_WATCHDOG: Serial.println("WATCHDOG (loop bloccato)"); break;
+    case RESET_REASON_POWER_ON: Serial.println("accensione"); break;
+    case RESET_REASON_PIN_RESET: Serial.println("tasto di reset"); break;
+    case RESET_REASON_SOFTWARE: Serial.println("software"); break;
+    default: Serial.println("altro"); break;
+  }
+}
+
+}  // namespace
 
 void setup() {
   Serial.begin(SERIAL_BAUD);
-  while (!Serial && millis() < 5000) {}  // wait for USB serial (max 5s)
+  const unsigned long t0 = millis();
+  while (!Serial && millis() - t0 < 2000) {}  // aspetta il monitor seriale, al massimo 2 s
 
-  ethanol::begin();
-  wifi::connect();
-  mqtt::setMessageHandler(handleMessage);
-  mqtt::connect();
+  Serial.print("[APP] PARTYBOX ETH (A2) firmware ");
+  Serial.println(FIRMWARE_VERSION);
+  printResetReason();
+
+  app::begin();
+  hw_watchdog::start(WATCHDOG_TIMEOUT_MS);
+  printHelp();
 }
 
 void loop() {
-  wifi::ensureConnected();
-  mqtt::loop();
-
-  if (ethanol::update()) {
-    String msg = "Max Value: " + String(ethanol::maxValueMv());
-    Serial.print("[ETH] ");
-    Serial.println(msg);
-    if (!mqtt::publish(MQTT_TOPIC, msg)) {
-      Serial.println("[MQTT] Publish failed");
-    }
-  }
+  hw_watchdog::kick();
+  readSerial();
+  app::loop();
 }

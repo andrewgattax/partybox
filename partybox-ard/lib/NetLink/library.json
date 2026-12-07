@@ -1,0 +1,10 @@
+{
+  "name": "NetLink",
+  "version": "0.1.0",
+  "description": "WiFi e MQTT dei firmware partybox: tentativi singoli, Last Will e presenza (Portenta H7, mbed)",
+  "frameworks": "arduino",
+  "platforms": "ststm32",
+  "dependencies": {
+    "arduino-libraries/ArduinoMqttClient": "^0.1.8"
+  }
+}
