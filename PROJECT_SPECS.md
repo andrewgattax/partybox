@@ -194,8 +194,7 @@ Ogni Arduino ha un LED RGB, pilotato in PWM dalla libreria condivisa `partybox-a
 (pin e hardware nella sezione "Hardware" di ogni `*_SPECS.md`). Il modello è volutamente semplice:
 
 - il LED **respira sempre**: oscilla dolcemente tra il 100% e il 60% della luminosità del colore
-  (`BREATH_PERIOD_MS`, 2 s). Non esistono pattern lento/veloce. **Unica eccezione**: A2 in
-  `MEASURING` ha il LED **fisso** (senza respiro), così il passaggio sotto/sopra soglia si vede subito;
+  (`BREATH_PERIOD_MS`, 2 s). Non esistono pattern fisso/lento/veloce;
 - uno **stato** ha un **colore**, e ogni stato della stessa scheda ha un colore diverso;
 - un **esito** è fatto di **3 lampi** veloci del suo colore (`BLINK_FAST_MS` = 125 ms acceso / 125 ms
   spento, 750 ms in tutto), poi il LED torna al colore dello stato. Nel firmware:
@@ -218,13 +217,15 @@ Colori disponibili (enum `LedColor`): ⚪ bianco, 🔴 rosso, 🟠 arancione, �
 | `IDLE` | 🟢 verde | 🟢 verde |
 | `SIGNUP` | 🔵 blu | — |
 | `BUSY` | 🟡 giallo | — |
-| `MEASURING`, sotto soglia | — | 🔵 blu **fisso** ("soffia") |
-| `MEASURING`, sopra soglia | — | 🟠 arancione **fisso** (soffio in corso) |
+| `MEASURING`, sotto soglia | — | 🔵 blu ("soffia") |
+| `MEASURING`, sopra soglia | — | 🟠 arancione (soffio in corso) |
 
 Su A2 il passaggio blu ↔ arancione è istantaneo, appena la media mobile passa sopra o sotto
-linea di base + `BLOW_THRESHOLD_MV`. Il blu ha un significato diverso sulle due schede
-(registrazione su A1, "soffia" su A2), e l'arancione fisso di A2 si distingue da quello di
-`MQTT_CONNECTING` perché non respira; le due schede sono in punti diversi e non si confondono.
+linea di base + `BLOW_THRESHOLD_MV` (`setColor` cambia colore subito e il respiro riparte dal massimo). È
+l'unico caso in cui due stati della stessa scheda condividono un colore: l'arancione di `MEASURING`
+sopra soglia e quello di `MQTT_CONNECTING`; non si confondono perché il primo compare solo mentre
+qualcuno sta soffiando (e il display dice quale dei due è). Il blu ha un significato diverso sulle
+due schede (registrazione su A1, "soffia" su A2), ma le due schede sono in punti diversi e non si confondono.
 
 **Esiti** (3 lampi, poi il colore dello stato):
 
@@ -245,7 +246,7 @@ Visto da fuori, nelle tre fasi del sistema (a regime, schede connesse):
 |-------------|----|----|
 | `IDLE` | 🟢 verde | 🟢 verde |
 | `SIGNUP` | 🔵 blu | 🟢 verde |
-| `MEASURING` | 🟡 giallo | 🔵 blu fisso, 🟠 arancione fisso mentre si soffia; alla fine 3 lampi 🟢 (o 🔴) e torna 🟢 |
+| `MEASURING` | 🟡 giallo | 🔵 blu, 🟠 arancione mentre si soffia; alla fine 3 lampi 🟢 (o 🔴) e torna 🟢 |
 
 ### 4.6 Display di A1
 
