@@ -1,7 +1,6 @@
 #include "app.h"
 
 #include <ArduinoJson.h>
-#include <NfcReader.h>
 #include <OledDisplay.h>
 
 #include "config.h"
@@ -9,6 +8,7 @@
 #include <MqttLink.h>
 #include <WifiLink.h>
 
+#include "sensors/nfc.h"
 #include "ui/led.h"
 
 namespace app {
@@ -18,7 +18,6 @@ namespace {
 constexpr unsigned long BOOT_SCREEN_MS = 2000;   // S-BOOT prima del primo tentativo di WiFi
 constexpr unsigned long DEBUG_LINE_MS = 1000;    // aggiornamento della riga di debug (RSSI)
 
-NfcReader reader;
 OledDisplay display;
 WifiLink wifi;
 MqttLink mqtt;
@@ -487,12 +486,7 @@ void begin() {
   render();
   display.update();
 
-  NfcReader::Config ncfg{NFC_PIN_IRQ_UNUSED, NFC_PIN_RESET_UNUSED};
-  ncfg.pollTimeoutMs = NFC_POLL_TIMEOUT_MS;
-  ncfg.debounceMs = SCAN_DEBOUNCE_MS;
-  ncfg.retryMs = RETRY_DELAY_MS;
-  reader.begin(ncfg);
-  nfcOk = reader.ready();
+  nfcOk = nfc::begin();  // il lettore polla nel suo thread, il loop() ne prende gli eventi
 
   wifi.begin({WIFI_SSID, WIFI_PASSWORD, WIFI_CONNECT_TIMEOUT_MS});
 
@@ -515,7 +509,15 @@ void loop() {
     return;
   }
 
-  switch (reader.update()) {
+  // Come il loop() col watchdog: se il thread del lettore non finisce un giro da WATCHDOG_TIMEOUT_MS
+  // è bloccato (es. I2C): le card non si leggerebbero più e il display mostrerebbe comunque PRONTO.
+  if (nfc::idleMs() >= WATCHDOG_TIMEOUT_MS) {
+    Serial.println("[NFC] Thread del lettore bloccato: riavvio");
+    delay(100);
+    NVIC_SystemReset();
+  }
+
+  switch (nfc::poll()) {
     case NfcReader::Event::READY:
       nfcOk = true;
       break;
@@ -523,7 +525,7 @@ void loop() {
       nfcOk = false;
       break;
     case NfcReader::Event::CARD:
-      onCard(reader.uid());
+      onCard(nfc::uid());
       break;
     case NfcReader::Event::NONE:
       break;
@@ -540,6 +542,7 @@ void shutdown() {
   if (off) return;
   Serial.println("[APP] Spegnimento ordinato");
   off = true;
+  nfc::pause();
   ui_led::showOff();
   mqtt.shutdown();
   render();
@@ -561,6 +564,9 @@ void printStatus() {
   Serial.print(screenCode(display.current().screen));
   Serial.print(" · NFC ");
   Serial.print(nfcOk ? "ok" : "non trovato");
+  Serial.print(" (thread: ");
+  Serial.print(nfc::frames());
+  Serial.print(" giri)");
   Serial.print(" · WiFi ");
   if (wifi.connected()) {
     Serial.print(wifi.ip());

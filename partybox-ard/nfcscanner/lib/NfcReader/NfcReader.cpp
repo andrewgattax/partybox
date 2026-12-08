@@ -31,9 +31,10 @@ bool NfcReader::tryInit() {
   const uint32_t version = pn532_->getFirmwareVersion();
   if (version == 0) {
     ready_ = false;
-    Serial.print("[NFC] PN532 non risponde (tentativo di ");
-    Serial.print(millis() - lastInitAttempt_);
-    Serial.println(" ms): controlla cavi (SDA=D11, SCL=D12) e switch (1 ON, 2 OFF)");
+    // I log con una sola chiamata: update() gira in un thread (src/sensors/nfc) e una riga spezzata in
+    // più print si potrebbe mischiare con quelle del loop().
+    Serial.println("[NFC] PN532 non risponde (tentativo di " + String(millis() - lastInitAttempt_) +
+                   " ms): controlla cavi (SDA=D11, SCL=D12) e switch (1 ON, 2 OFF)");
     return false;
   }
   firmware_ = version;
@@ -45,12 +46,8 @@ bool NfcReader::tryInit() {
   ready_ = true;
   reportedLost_ = false;
   lastHealthCheck_ = millis();
-  Serial.print("[NFC] PN5");
-  Serial.print((version >> 24) & 0xFF, HEX);
-  Serial.print(" firmware ");
-  Serial.print((version >> 16) & 0xFF);
-  Serial.print('.');
-  Serial.println((version >> 8) & 0xFF);
+  Serial.println(String("[NFC] PN5") + String((version >> 24) & 0xFF, HEX) + " firmware " +
+                 ((version >> 16) & 0xFF) + '.' + ((version >> 8) & 0xFF));
   return true;
 }
 
@@ -109,9 +106,7 @@ NfcReader::Event NfcReader::update() {
   lastHealthCheck_ = millis();
 
   if (len != 4 && len != 7 && len != 10) {
-    Serial.print("[NFC] Card con UID di ");
-    Serial.print(len);
-    Serial.println(" byte: ignorata");
+    Serial.println("[NFC] Card con UID di " + String(len) + " byte: ignorata");
     return Event::NONE;
   }
 

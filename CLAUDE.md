@@ -20,8 +20,11 @@ La storia dei vecchi repo separati è conservata sotto ogni sottocartella (`git 
     allineati). **Specifiche: `ethsensor/ETH_SPECS.md`**.
   - `partybox-ard/nfcscanner/` — Arduino 1, lettore NFC con LED e display OLED: firmware implementato secondo il
     contratto (MQTT con Last Will e presenza, macchina a stati, schermate, watchdog, comandi seriali `status`,
-    `shutdown`, `restart`). Librerie solo di A1 in `nfcscanner/lib/` (`NfcReader`, `OledDisplay`). Provato sulla
-    scheda senza rete; flusso MQTT con il backend da provare. **Specifiche: `nfcscanner/NFC_SPECS.md`**.
+    `shutdown`, `restart`). Tre thread sul M7: `loop()` (seriale, WiFi, MQTT, stato, display), LED (`StatusLed`)
+    e lettore NFC (`src/sensors/nfc`: il poll del PN532 blocca ~110 ms a giro, nel `loop()` lo teneva fermo
+    l'83% del tempo); il M4 non serve (NFC_SPECS §4.1). Librerie solo di A1 in `nfcscanner/lib/` (`NfcReader`,
+    `OledDisplay`). Provato sulla scheda senza rete; flusso MQTT con il backend da provare.
+    **Specifiche: `nfcscanner/NFC_SPECS.md`**.
   - `partybox-ard/nfctest/` — prova isolata (niente WiFi/MQTT) di lettore NFC PN532 in I2C, LED RGB in PWM e
     display OLED in SPI.
   - `partybox-ard/lib/` — librerie condivise dai progetti (`lib_extra_dirs = ../lib`, vedi `lib/README.md`):

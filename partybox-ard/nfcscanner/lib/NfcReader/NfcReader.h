@@ -48,7 +48,8 @@ class NfcReader {
   // Configura e fa il primo tentativo di init (bloccante, ~1 s se il lettore non risponde).
   void begin(const Config& config);
 
-  // Da chiamare a ogni loop(). Blocca al massimo pollTimeoutMs (o ~1 s durante un tentativo di init).
+  // Un poll. Blocca al massimo pollTimeoutMs (o ~1 s durante un tentativo di init): nel firmware di A1
+  // lo chiama il thread di src/sensors/nfc, non il loop().
   Event update();
 
   bool ready() const { return ready_; }
