@@ -15,17 +15,17 @@ class U8G2;
 enum class Screen : uint8_t {
   NONE,
   BOOT,          // text2 = versione del firmware
-  WIFI,          // text = SSID, text2 = MAC (dopo il primo tentativo), number = tentativo
-  MQTT,          // text = "broker:porta", text2 = IP di A1
+  WIFI,          // text = SSID, number = tentativo
+  MQTT,          // text = broker
   WAIT,          // attesa dello status
-  IDLE,          // text = ultimo risultato ("Mario Rossi 0.69"), facoltativo
-  READING,       // text = UID (mostrato solo se non vuoto)
+  IDLE,
+  READING,
   SIGNUP,        // name, number = secondi rimasti
   REGISTERED,    // name
   CANCELLED,     // name (facoltativo)
   MEASURING,     // name
   RESULT,        // name, mgL, number = rank (0 = assente)
-  UNKNOWN,       // text = UID
+  UNKNOWN,
   ALREADY,
   EXPIRED,
   MEASURE_FAIL,  // name (facoltativo)
@@ -76,9 +76,6 @@ class OledDisplay {
   // Schermata da mostrare. Se è uguale a quella attuale non succede nulla.
   void show(const ScreenData& data);
 
-  // Riga di debug in fondo allo schermo ("" = nessuna). Ridisegna se cambia.
-  void setDebugLine(const String& line);
-
   // Animazione, scorrimento, anti burn-in. Da chiamare a ogni loop() (non blocca: < 10 ms a ridisegno).
   void update();
 
@@ -93,14 +90,14 @@ class OledDisplay {
   void drawLine(const String& text, int y, bool scroll);
   void drawPending(int y);
   bool animated() const;
-  int nameWidth();
 
   Config cfg_{};
   U8G2* u8g2_ = nullptr;
   bool ok_ = false;
 
-  ScreenData data_;
-  String debug_;
+  ScreenData raw_;   // ultimo input di show(), per il confronto veloce
+  ScreenData data_;  // raw_ con i caratteri fuori da Latin-1 sostituiti
+  int nameW_ = 0;    // larghezza del nome in pixel (font del titolo), calcolata al cambio
   bool dirty_ = false;
 
   uint8_t frame_ = 0;

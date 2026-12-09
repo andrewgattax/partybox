@@ -8,7 +8,6 @@ constexpr int W = 128;
 constexpr int TITLE_Y = 14;
 constexpr int LINE_Y0 = 34;      // prima riga sotto il titolo
 constexpr int LINE_H = 14;
-constexpr int DEBUG_Y = 126;
 
 // Spostamenti dell'anti burn-in (pixel): il contenuto gira su queste posizioni.
 constexpr int8_t SHIFTS[][2] = {{0, 0}, {2, 1}, {1, 2}, {-1, 1}, {1, -1}};
@@ -95,6 +94,10 @@ bool OledDisplay::begin(const Config& config) {
 }
 
 void OledDisplay::show(const ScreenData& in) {
+  // Confronto sull'input grezzo: il loop() chiama show() migliaia di volte al secondo e la
+  // conversione (che alloca String) si fa solo quando qualcosa è cambiato davvero.
+  if (in == raw_) return;
+  raw_ = in;
   ScreenData data = in;
   data.name = latin1Only(in.name);
   data.text = latin1Only(in.text);
@@ -104,19 +107,16 @@ void OledDisplay::show(const ScreenData& in) {
   const bool screenChanged = data.screen != data_.screen;
   const bool nameChanged = data.name != data_.name;
   data_ = data;
+  if (nameChanged && ok_) {
+    u8g2_->setFont(u8g2_font_7x14B_tf);
+    nameW_ = u8g2_->getUTF8Width(data_.name.c_str());
+  }
   if (screenChanged || nameChanged) {
     scrollX_ = 0;
     scrollPaused_ = true;
     scrollAt_ = millis();
   }
   if (screenChanged) wake();
-  dirty_ = true;
-}
-
-void OledDisplay::setDebugLine(const String& line) {
-  const String l = latin1Only(line);
-  if (l == debug_) return;
-  debug_ = l;
   dirty_ = true;
 }
 
@@ -134,11 +134,6 @@ bool OledDisplay::animated() const {
   return data_.screen == Screen::WAIT || data_.screen == Screen::READING || data_.screen == Screen::MEASURING;
 }
 
-int OledDisplay::nameWidth() {
-  u8g2_->setFont(u8g2_font_7x14B_tf);
-  return u8g2_->getUTF8Width(data_.name.c_str());
-}
-
 void OledDisplay::update() {
   if (!ok_) return;
   const unsigned long now = millis();
@@ -152,7 +147,7 @@ void OledDisplay::update() {
 
   // Scorrimento del nome se non entra nello schermo: pausa, scorre fino alla fine, pausa, ricomincia.
   if (hasName(data_.screen)) {
-    const int overflow = nameWidth() - W;
+    const int overflow = nameW_ - W;
     if (overflow > 0) {
       if (scrollPaused_) {
         if (now - scrollAt_ >= cfg_.scrollPauseMs) {
@@ -255,15 +250,10 @@ void OledDisplay::draw() {
       title("WiFi...");
       line(0, d.text);
       line(1, "Tentativo " + String(d.number));
-      if (d.text2.length() && !d.text2.startsWith("FF:FF")) {
-        line(3, "MAC");
-        line(4, d.text2);
-      }
       break;
     case Screen::MQTT:
       title("Broker...");
       line(0, d.text);
-      line(1, "IP " + d.text2);
       break;
     case Screen::WAIT:
       title("PARTYBOX NFC");
@@ -274,14 +264,10 @@ void OledDisplay::draw() {
       title("PRONTO");
       big(1, "Avvicina");
       big(2, "la card");
-      g.setFont(u8g2_font_6x12_tf);
-      line(4, "WiFi ok  Broker ok");
-      if (d.text.length()) line(5, "Ultimo: " + d.text);
       break;
     case Screen::READING:
       title("Card letta");
       drawPending(LINE_Y0);
-      if (d.text.length()) line(2, d.text);
       break;
     case Screen::SIGNUP: {
       title("REGISTRAZIONE");
@@ -334,7 +320,6 @@ void OledDisplay::draw() {
       title("Card sconosciuta");
       line(0, "Card non registrata");
       line(1, "Registrati in cassa");
-      line(3, d.text);
       break;
     case Screen::ALREADY:
       title("Errore");
@@ -374,8 +359,6 @@ void OledDisplay::draw() {
     case Screen::NFC_ERR:
       title("Lettore NFC");
       line(0, "non trovato");
-      line(2, "SDA=D11 SCL=D12");
-      line(3, "switch 1 ON, 2 OFF");
       break;
     case Screen::NOT_READY:
       title("Attendi");
@@ -389,12 +372,5 @@ void OledDisplay::draw() {
       break;
   }
 
-  if (debug_.length()) {
-    g.setDrawColor(0);
-    g.drawBox(0, DEBUG_Y - 8, W, 10);  // fondo pulito sotto la riga di debug
-    g.setDrawColor(1);
-    g.setFont(u8g2_font_5x7_tf);
-    g.drawUTF8(0, DEBUG_Y, debug_.c_str());
-  }
   g.sendBuffer();
 }

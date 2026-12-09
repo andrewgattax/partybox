@@ -50,7 +50,6 @@ constexpr unsigned long OLED_FRAME_MS       = 250;              // animazione di
 
 // ---- Debug ----
 constexpr unsigned long SERIAL_BAUD   = 115200;
-constexpr bool          DEBUG_DISPLAY = true;  // riga di debug sul display (stato, RSSI, ultimo UID)
 constexpr const char*   FIRMWARE_VERSION = "0.1.0";  // mostrata in S-BOOT
 
 // ---- Hardware (NFC_SPECS.md §2) ----

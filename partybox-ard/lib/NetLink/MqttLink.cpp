@@ -14,8 +14,9 @@ void MqttLink::onRawMessage(int /*size*/) {
   while (rawClient->available()) payload += (char)rawClient->read();
   Serial.print("[MQTT] <- ");
   Serial.print(topic);
-  Serial.print(' ');
-  Serial.println(payload);
+  Serial.print(" (");
+  Serial.print(payload.length());
+  Serial.println(" B)");
   if (rawHandler) rawHandler(topic, payload);
 }
 
@@ -33,11 +34,6 @@ void MqttLink::begin(const Config& config, MessageHandler handler) {
 }
 
 bool MqttLink::tryConnect(const String& onlinePayload) {
-  Serial.print("[MQTT] Connessione a ");
-  Serial.print(cfg_.broker);
-  Serial.print(':');
-  Serial.println(cfg_.port);
-
   // Last Will: se la connessione cade è il broker a dichiarare il dispositivo offline (PROJECT_SPECS §4.3).
   client_.beginWill(cfg_.onlineTopic, true, 1);
   client_.print(ONLINE_FALSE);
@@ -48,12 +44,13 @@ bool MqttLink::tryConnect(const String& onlinePayload) {
     Serial.println(client_.connectError());
     return false;
   }
-  Serial.println("[MQTT] Connesso");
+  Serial.print("[MQTT] Connesso a ");
+  Serial.print(cfg_.broker);
+  Serial.print(':');
+  Serial.println(cfg_.port);
 
   for (size_t i = 0; i < cfg_.subscriptionCount; i++) {
     client_.subscribe(cfg_.subscriptions[i], 1);
-    Serial.print("[MQTT] Iscritto a ");
-    Serial.println(cfg_.subscriptions[i]);
   }
 
   publishOnline(onlinePayload);

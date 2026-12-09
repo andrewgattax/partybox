@@ -193,7 +193,7 @@ Si parte da `include/config.example.h` (versionato) e lo si copia in `include/co
 | Topic | `TOPIC_NFC_SCAN`, `TOPIC_NFC_SIGNUP`, `TOPIC_NFC_STATUS`, `TOPIC_NFC_FEEDBACK`, `TOPIC_NFC_ONLINE` (già compilati, PROJECT_SPECS 5) |
 | Tempi | `RETRY_DELAY_MS`, `WIFI_CONNECT_TIMEOUT_MS`, `MQTT_CONNECT_TIMEOUT_MS`, `NFC_POLL_TIMEOUT_MS`, `BLINK_FAST_MS` (lampi di un esito), `BREATH_PERIOD_MS`, `BREATH_MIN_PERCENT`, `DISPLAY_FEEDBACK_MS`, `DISPLAY_RESULT_MS`, `SCAN_DEBOUNCE_MS`, `FEEDBACK_TIMEOUT_MS`, `WATCHDOG_TIMEOUT_MS` |
 | Display | `OLED_DIM_AFTER_MS` (anti burn-in), `OLED_SHIFT_EVERY_MS`, `SCROLL_STEP_MS` (scorrimento dei nomi lunghi), `OLED_FRAME_MS` (animazione di attesa) |
-| Debug | `SERIAL_BAUD`, `DEBUG_DISPLAY`, `FIRMWARE_VERSION` |
+| Debug | `SERIAL_BAUD`, `FIRMWARE_VERSION` |
 | Hardware | `NFC_PIN_IRQ_UNUSED`, `NFC_PIN_RESET_UNUSED` (2.1); `LED_PIN_R`, `LED_PIN_G`, `LED_PIN_B`, `LED_COMMON_ANODE` (2.2); `OLED_PIN_CS`, `OLED_PIN_DC`, `OLED_PIN_RST`, `OLED_SPI_HZ` (2.3) |
 
 ## 4. Struttura del firmware
@@ -223,8 +223,8 @@ Dati che la macchina a stati tiene in memoria:
 - Ultimo status ricevuto: `state`; per `SIGNUP` `request_id`, `expires_in_s` (con il `millis()`
   di ricezione, per il countdown) e `name`; per `BUSY` `user_id` e `name`.
 - Esito in corso, se c'è: schermata, dati (nome, mg/l…), inizio e durata.
-- Ultimo UID letto; se uno scan è in attesa di feedback e da quando.
-- `S-MEASURING` "appiccicoso" dopo `OK`, ultimo risultato per `S-IDLE`, nome dell'ultimo `SIGNUP`
+- Se uno scan è in attesa di feedback e da quando.
+- `S-MEASURING` "appiccicoso" dopo `OK`, nome dell'ultimo `SIGNUP`
   per `S-CANCELLED`.
 
 ### 4.1 Processi: thread e core
@@ -419,12 +419,12 @@ cognome.
 | Codice | Quando | Contenuto |
 |--------|--------|-----------|
 | `S-BOOT` | Accensione (2 s, poi il primo tentativo di WiFi) | `PARTYBOX NFC` · `FIRMWARE_VERSION` |
-| `S-WIFI` | `WIFI_CONNECTING` | `WiFi…` · SSID · numero di tentativi · MAC, se noto (il modulo WiFi lo dà solo dopo una connessione riuscita: compare dopo una caduta) |
-| `S-MQTT` | `MQTT_CONNECTING` | `Broker…` · `MQTT_BROKER:MQTT_PORT` · IP di A1 |
+| `S-WIFI` | `WIFI_CONNECTING` | `WiFi…` · SSID · numero di tentativi |
+| `S-MQTT` | `MQTT_CONNECTING` | `Broker…` · `MQTT_BROKER` |
 | `S-WAIT` | `WAITING_STATUS` | `Attendo il server` + animazione |
-| `S-IDLE` | Status `IDLE` | `Avvicina la card` · icone di WiFi e broker · ultimo risultato in piccolo (`‹nome› 0.69`) |
-| `S-READING` | Card letta, in attesa del feedback | `Card letta` + animazione · UID se `DEBUG_DISPLAY` |
-| `S-UNKNOWN` | `ERROR card_unknown` | `Card non registrata` · `Registrati in cassa` · UID (per l'operatore) |
+| `S-IDLE` | Status `IDLE` | `Avvicina la card` |
+| `S-READING` | Card letta, in attesa del feedback | `Card letta` + animazione |
+| `S-UNKNOWN` | `ERROR card_unknown` | `Card non registrata` · `Registrati in cassa` (l'UID è nel log seriale e in dashboard) |
 | `S-ALREADY` | `ERROR already_registered` | `Card già registrata` |
 | `S-EXPIRED` | `ERROR expired` | `Tempo scaduto` · `Registrazione annullata` |
 | `S-MEASURE-FAIL` | `ERROR measure_failed` | `‹nome›` · `Misura non riuscita` · `Riprova` |
@@ -432,22 +432,23 @@ cognome.
 | `S-BUSY` | Feedback `BUSY` | `Attendi` · `Misura in corso` · `‹nome›` di chi sta soffiando (dallo status `BUSY`) |
 | `S-NO-REPLY` | Nessun feedback entro `FEEDBACK_TIMEOUT_MS` | `Nessuna risposta` · `dal server` |
 | `S-OFFLINE` | Card avvicinata senza connessione | `Non connesso` · `Card ignorata` |
-| `S-NFC-ERR` | Init del lettore fallita | `Lettore NFC` · `non trovato` |
+| `S-NFC-ERR` | Init del lettore fallita | `Lettore NFC` · `non trovato` (cablaggio e switch nel log seriale) |
 | `S-NOT-READY` | `ERROR sensor_not_ready` | `Sensore in riscaldamento` · `Riprova tra poco` |
 | `S-OFF` | Spegnimento ordinato | `Spento` |
 
-Se `DEBUG_DISPLAY` è attivo, una riga di stato in fondo a ogni schermata: stato locale, RSSI
-del WiFi, ultimo UID.
+Niente riga di debug sul display: lo stato si legge dal seriale (`status`), l'UID dal log `[NFC]`.
+Il display non mostra dati che cambiano di continuo, per non ridisegnare lo schermo senza motivo.
 
 ## 8. Seriale
 
 Log a `SERIAL_BAUD`, una riga per evento con prefisso del modulo, come in `ethsensor`:
 `[WIFI]`, `[MQTT]`, `[NFC]`, `[APP]` (cambi di stato: `IDLE -> SIGNUP`), `[UI]`. Ogni messaggio
-MQTT ricevuto o pubblicato va loggato con topic e payload (`[MQTT] <- …`, `[MQTT] -> …`). Mai le
+MQTT pubblicato va loggato con topic e payload (`[MQTT] -> …`), quelli ricevuti con topic e dimensione
+(`[MQTT] <- … (N B)`; status e feedback li riassume `[APP] Status …` / `[APP] Feedback …`). Mai le
 credenziali WiFi.
 
 Comandi (una parola per riga, invio): `status` (stato, schermata, NFC con i giri del thread del
-lettore, WiFi con IP e RSSI, MAC, colore del LED e giri del suo thread, broker, ultimo UID) ·
+lettore, WiFi con IP, giri del thread del LED, broker) ·
 `shutdown` (spegnimento ordinato, 6.1) · `restart` (riavvio software) · `help`. I giri dei due thread
 devono aumentare tra un comando e l'altro: se sono fermi, il thread è congelato (per il lettore, da
 `shutdown` in poi è normale: è in pausa).
@@ -482,7 +483,7 @@ Le proposte iniziali, tutte confermate:
 - `rank` nel feedback `MEASURED`, mostrato in `S-RESULT`.
 - Timeout del feedback (`FEEDBACK_TIMEOUT_MS`, `S-NO-REPLY`).
 - Il BE ripubblica lo status `SIGNUP` ogni 5 s con i secondi rimasti.
-- Schermate di debug: boot con versione e MAC, IP e broker, UID letto, riga di stato con `DEBUG_DISPLAY`.
+- Schermate di debug: boot con versione, broker, tentativi WiFi. (Tolti in seguito: riga di debug, MAC, IP, UID e ultimo risultato sul display.)
 - `S-OFFLINE` per una card avvicinata senza connessione.
 - Nomi lunghi che scorrono; anti burn-in dell'OLED.
 - Spegnimento ordinato con il comando seriale `shutdown`.

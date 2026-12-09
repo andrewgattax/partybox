@@ -3,8 +3,6 @@
 #include <WiFi.h>
 
 bool WifiLink::tryConnect() {
-  Serial.print("[WIFI] Connessione a ");
-  Serial.println(cfg_.ssid);
   WiFi.setTimeout(cfg_.connectTimeoutMs);
   if (WiFi.begin(cfg_.ssid, cfg_.password) != WL_CONNECTED) {
     Serial.println("[WIFI] Connessione fallita");
