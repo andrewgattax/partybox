@@ -205,6 +205,7 @@ ScreenData currentScreen() {
 
 void render() {
   display.show(currentScreen());
+  display.setUptimeMin(millis() / 60000);  // in fondo a ogni schermata: si ridisegna una volta al minuto
 }
 
 // Aggiorna LED e display subito: prima di una chiamata bloccante, che altrimenti li congelerebbe.

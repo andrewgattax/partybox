@@ -120,6 +120,12 @@ void OledDisplay::show(const ScreenData& in) {
   dirty_ = true;
 }
 
+void OledDisplay::setUptimeMin(uint32_t minutes) {
+  if (minutes == uptimeMin_) return;
+  uptimeMin_ = minutes;
+  dirty_ = true;
+}
+
 void OledDisplay::wake() {
   lastEvent_ = millis();
   if (dimmed_ || shift_ != 0) {
@@ -372,5 +378,8 @@ void OledDisplay::draw() {
       break;
   }
 
+  g.setFont(u8g2_font_5x7_tf);  // uptime in fondo, sotto a tutto il contenuto (che finisce a y ~112)
+  const String up = "up " + String(uptimeMin_ / 60) + "h " + String(uptimeMin_ % 60) + "m";
+  g.drawUTF8(SHIFTS[shift_][0], 126 + SHIFTS[shift_][1], up.c_str());
   g.sendBuffer();
 }

@@ -436,7 +436,7 @@ cognome.
 | `S-NOT-READY` | `ERROR sensor_not_ready` | `Sensore in riscaldamento` · `Riprova tra poco` |
 | `S-OFF` | Spegnimento ordinato | `Spento` |
 
-Niente riga di debug sul display: lo stato si legge dal seriale (`status`), l'UID dal log `[NFC]`.
+Unica riga fissa, in fondo a **ogni** schermata: l'uptime in piccolo (`up 1h 23m`, cambia una volta al minuto, serve a notare i riavvii). Niente altra riga di debug: lo stato si legge dal seriale (`status`), l'UID dal log `[NFC]`.
 Il display non mostra dati che cambiano di continuo, per non ridisegnare lo schermo senza motivo.
 
 ## 8. Seriale

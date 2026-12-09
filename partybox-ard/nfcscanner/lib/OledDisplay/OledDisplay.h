@@ -76,6 +76,9 @@ class OledDisplay {
   // Schermata da mostrare. Se è uguale a quella attuale non succede nulla.
   void show(const ScreenData& data);
 
+  // Uptime in minuti, mostrato in piccolo in fondo a ogni schermata. Ridisegna solo se cambia.
+  void setUptimeMin(uint32_t minutes);
+
   // Animazione, scorrimento, anti burn-in. Da chiamare a ogni loop() (non blocca: < 10 ms a ridisegno).
   void update();
 
@@ -98,6 +101,7 @@ class OledDisplay {
   ScreenData raw_;   // ultimo input di show(), per il confronto veloce
   ScreenData data_;  // raw_ con i caratteri fuori da Latin-1 sostituiti
   int nameW_ = 0;    // larghezza del nome in pixel (font del titolo), calcolata al cambio
+  uint32_t uptimeMin_ = 0;
   bool dirty_ = false;
 
   uint8_t frame_ = 0;
