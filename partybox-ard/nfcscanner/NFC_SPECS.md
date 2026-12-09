@@ -448,7 +448,8 @@ MQTT pubblicato va loggato con topic e payload (`[MQTT] -> …`), quelli ricevut
 credenziali WiFi.
 
 Comandi (una parola per riga, invio): `status` (stato, schermata, NFC con i giri del thread del
-lettore, WiFi con IP, giri del thread del LED, broker) ·
+lettore, WiFi con IP e RSSI, MAC, giri del thread del LED, broker, ultimo UID, uptime): le
+informazioni tolte dal display si chiedono qui, a costo zero finché nessuno le chiede) ·
 `shutdown` (spegnimento ordinato, 6.1) · `restart` (riavvio software) · `help`. I giri dei due thread
 devono aumentare tra un comando e l'altro: se sono fermi, il thread è congelato (per il lettore, da
 `shutdown` in poi è normale: è in pausa).

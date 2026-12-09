@@ -67,6 +67,7 @@ String measuringName;
 String signupName;             // dall'ultimo status SIGNUP, per S-CANCELLED
 bool nfcOk = false;
 bool signupZeroLogged = false;
+String lastUid;                // solo per `status` da seriale
 
 // ---- Esiti ----
 
@@ -253,6 +254,7 @@ void updateConnection() {
 // ---- Card (NFC_SPECS §6.3) ----
 
 void onCard(const char* uid) {
+  lastUid = uid;
   Serial.print("[NFC] Card ");
   Serial.print(uid);
   Serial.print(" in ");
@@ -552,12 +554,35 @@ void printStatus() {
   Serial.print(nfc::frames());
   Serial.print(" giri)");
   Serial.print(" · WiFi ");
-  Serial.print(wifi.connected() ? wifi.ip() : String("no"));
+  if (wifi.connected()) {
+    Serial.print(wifi.ip());
+    Serial.print(" ");
+    Serial.print(wifi.rssi());
+    Serial.print(" dBm");
+  } else {
+    Serial.print("no");
+  }
+  const String mac = wifi.mac();
+  if (!mac.startsWith("FF:FF")) {  // il modulo lo dà solo dopo una connessione riuscita
+    Serial.print(" · MAC ");
+    Serial.print(mac);
+  }
   Serial.print(" · LED (thread: ");
   Serial.print(ui_led::frames());
   Serial.print(" giri) · broker ");
   Serial.print(mqtt.connected() ? "ok" : "no");
-  Serial.println();
+  if (lastUid.length()) {
+    Serial.print(" · ultimo UID ");
+    Serial.print(lastUid);
+  }
+  Serial.print(" · uptime ");
+  const unsigned long s = millis() / 1000;
+  Serial.print(s / 3600);
+  Serial.print("h ");
+  Serial.print(s / 60 % 60);
+  Serial.print("m ");
+  Serial.print(s % 60);
+  Serial.println("s");
 }
 
 }  // namespace app
