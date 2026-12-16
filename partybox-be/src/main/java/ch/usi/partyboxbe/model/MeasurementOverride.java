@@ -12,6 +12,8 @@ import java.time.Instant;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.OnDelete;
+import org.hibernate.annotations.OnDeleteAction;
 import org.hibernate.annotations.UpdateTimestamp;
 
 /**
@@ -29,9 +31,13 @@ public class MeasurementOverride {
     @Column(name = "user_id")
     private Long userId;
 
+    // ON DELETE CASCADE: il DB è condiviso con main, che non conosce questa tabella; eliminando un utente
+    // (anche dal backend di main) il suo override sparisce con lui. Sui DB già creati la FK la sistema
+    // OverrideForeignKeyFix, perché ddl-auto update non cambia i vincoli esistenti.
     @MapsId
     @OneToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "user_id")
+    @OnDelete(action = OnDeleteAction.CASCADE)
     private User user;
 
     /** Valore da salvare al posto di quello del sensore, in mV (0..3300), come {@code measurements.value_mv}. */
