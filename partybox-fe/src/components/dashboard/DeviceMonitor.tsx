@@ -33,6 +33,8 @@ export function DeviceMonitor(props: {
         ? ['Occupato (misura in corso)', { color: 'yellow', label: 'giallo' }]
         : status.state === 'WARMUP'
           ? ['Pronto, ma i login sono rifiutati (sensore in riscaldamento)', { color: 'green', label: 'verde' }]
+        : status.state === 'OFFLINE'
+          ? ['Pronto, ma i login sono rifiutati (etilometro offline)', { color: 'green', label: 'verde' }]
           : ['Pronto per il login', { color: 'green', label: 'verde' }]
 
   // il riscaldamento è uno stato locale di A2 (PROJECT_SPECS §4.4): vale più dello stato comandato

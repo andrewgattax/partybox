@@ -20,8 +20,11 @@ public record SystemStateChangedEvent(SystemState previous, SystemState current,
         CANCELLED,
         /** Scaduto il timeout. */
         EXPIRED,
-        /** Il sensore è entrato o uscito dal riscaldamento: solo {@code IDLE ↔ WARMUP}. */
-        SENSOR
+        /**
+         * Cambio di presenza di un Arduino (online/offline, riscaldamento del sensore): solo tra le fasi a
+         * riposo {@code IDLE}, {@code WARMUP} e {@code OFFLINE}.
+         */
+        PRESENCE
     }
 
     /** {@code true} se è la scadenza di un'operazione nella fase indicata. */

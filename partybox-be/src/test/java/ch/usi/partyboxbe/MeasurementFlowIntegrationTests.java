@@ -75,6 +75,7 @@ class MeasurementFlowIntegrationTests {
         awaitBackendListening();
         previousSensorPresence = retainedSensorPresence();
         setSensorPresence("{\"online\": true, \"ready\": true}");
+        presenceService.update(Device.NFC, true, null); // A1 online a prescindere dai retained sul broker
     }
 
     @AfterEach

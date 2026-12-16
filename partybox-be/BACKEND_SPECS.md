@@ -26,6 +26,7 @@ alla volta. Ogni capitolo è autonomo, compila, ha i suoi test e lascia il backe
 | 11 | Gestione utenti e reset dalla dashboard | ✅ fatto |
 | 12 | Impostazioni della serata (annuncio TV) | ✅ fatto |
 | 13 | Fase `WARMUP` (sensore in riscaldamento) | ✅ fatto |
+| 14 | Fase `OFFLINE` (un Arduino spento) | ✅ fatto |
 
 ---
 
@@ -129,6 +130,7 @@ public enum ErrorCode {
     CARD_NOT_REGISTERED    (HttpStatus.NOT_FOUND,      "Card non registrata"),
     CARD_ALREADY_REGISTERED(HttpStatus.CONFLICT,       "Card già registrata"),
     SYSTEM_BUSY            (HttpStatus.CONFLICT,       "Sistema occupato"),
+    READER_OFFLINE         (HttpStatus.CONFLICT,       "Lettore NFC offline"),
     STALE_REQUEST          (HttpStatus.CONFLICT,       "Richiesta scaduta o non più valida"),
     INVALID_DEVICE_MESSAGE (HttpStatus.BAD_REQUEST,    "Messaggio dispositivo non valido"),
     INTERNAL_ERROR         (HttpStatus.INTERNAL_SERVER_ERROR, "Errore interno");
@@ -149,6 +151,7 @@ Sottoclassi concrete, una per caso di dominio, con un messaggio parlante:
 | `CardNotRegisteredException` | `CARD_NOT_REGISTERED` | `MeasurementService` (login) |
 | `CardAlreadyRegisteredException` | `CARD_ALREADY_REGISTERED` | `UserService` (signup) |
 | `SystemBusyException` | `SYSTEM_BUSY` | `SystemStateService` |
+| `ReaderOfflineException` | `READER_OFFLINE` | `SystemStateService` (signup con A1 offline) |
 | `StaleRequestException` | `STALE_REQUEST` | `SystemStateService` (request_id non corrente) |
 | `InvalidDeviceMessageException` | `INVALID_DEVICE_MESSAGE` | `mqtt/inbound` (JSON o campi non validi) |
 
@@ -348,19 +351,22 @@ Obiettivo: un'unica fonte di verità sullo stato (PROJECT_SPECS §4), thread-saf
 
 **Modello** (`model/`):
 ```java
-public enum Phase { IDLE, WARMUP, SIGNUP, MEASURING }
+public enum Phase { IDLE, WARMUP, OFFLINE, SIGNUP, MEASURING }
 
 public record SystemState(Phase phase, UUID requestId, Long userId, String userName, Instant expiresAt) {
     static SystemState idle() { ... }
     static SystemState warmup() { ... }
+    static SystemState offline() { ... }
     static SystemState signup(UUID requestId, Instant expiresAt) { ... }
     static SystemState measuring(UUID requestId, long userId, String userName, Instant expiresAt) { ... }
 }
 ```
 
-`IDLE` e `WARMUP` sono le fasi **a riposo** (`isResting()`): nessuna operazione in corso, nessun
-`requestId`. `WARMUP` vale quando A2 è online e dichiara `ready: false` (riscaldamento del sensore):
-si accettano solo registrazioni, i login sono rifiutati con `sensor_not_ready`.
+`IDLE`, `WARMUP` e `OFFLINE` sono le fasi **a riposo** (`isResting()`): nessuna operazione in corso,
+nessun `requestId`. Le decide la presenza degli Arduino, in ordine di priorità: `OFFLINE` se A1 o A2 è
+offline o mai sentito (con il solo A2 offline si accettano registrazioni, con A1 offline no),
+`WARMUP` se A2 dichiara `ready: false` (solo registrazioni, login rifiutati con `sensor_not_ready`),
+altrimenti `IDLE`.
 
 `userName` ("Mario Rossi") serve al display di A2 e ai messaggi WS: così i listener non devono
 rileggere l'utente dal DB. Il tempo viene da un bean `Clock` (`config/TimeConfig`), fissabile nei test.
@@ -370,17 +376,19 @@ rileggere l'utente dal DB. Il tempo viene da un bean `Clock` (`config/TimeConfig
   check-and-set nello stesso blocco critico.
 - Metodi:
   - `SystemState current()`
-  - `SystemState beginSignup()`: da `IDLE` o `WARMUP` a `SIGNUP` con un nuovo `requestId` e scadenza
-    `now + signup.timeout`, altrimenti `SystemBusyException`.
+  - `SystemState beginSignup()`: da una fase a riposo a `SIGNUP` con un nuovo `requestId` e scadenza
+    `now + signup.timeout`; `SystemBusyException` durante un'operazione, `ReaderOfflineException` se A1
+    è offline.
   - `SystemState beginMeasurement(long userId, String userName)`: solo da `IDLE` a `MEASURING`,
-    altrimenti `SystemBusyException` (anche in `WARMUP`).
+    altrimenti `SystemBusyException` (anche in `WARMUP` e `OFFLINE`).
   - `void complete(UUID requestId)`: torna a riposo **solo** se `requestId` è quello corrente,
     altrimenti `StaleRequestException`.
-  - `void updateSensorWarmup(boolean)` (da `@EventListener onPresenceChanged`, solo per
-    `Device.SENSOR`: riscaldamento = online e `ready == false`; offline o mai visto non lo è): a riposo
-    passa subito tra `IDLE` e `WARMUP`; durante `SIGNUP` o `MEASURING` il cambio vale alla fine.
-  - Fine di un'operazione (`complete`, `cancel`, timeout): si torna a `WARMUP` se A2 è ancora in
-    riscaldamento, altrimenti a `IDLE`.
+  - `void updatePresence(Device, boolean online, Boolean ready)` (da `@EventListener onPresenceChanged`,
+    per entrambi i dispositivi; `ready` conta solo per il sensore, null = pronto): a riposo passa subito
+    alla fase che ne risulta; durante `SIGNUP` o `MEASURING` il cambio vale alla fine. Stato iniziale
+    `OFFLINE` (nessuno sentito).
+  - Fine di un'operazione (`complete`, `cancel`, timeout): si torna alla fase a riposo che vale in quel
+    momento (`OFFLINE`, `WARMUP` o `IDLE`).
   - `boolean cancel(UUID requestId)`: come `complete`, ma idempotente; ritorna `false` se la
     richiesta non era più attiva.
 - **Timeout**: entrando in `SIGNUP` o `MEASURING` si programma sul `TaskScheduler` un task che allo
@@ -389,7 +397,7 @@ rileggere l'utente dal DB. Il tempo viene da un bean `Clock` (`config/TimeConfig
   timeout/completamento.
 - Ogni transizione pubblica `SystemStateChangedEvent(previous, current, reason)`. `reason` è uno tra
   `STARTED`, `COMPLETED` (operazione conclusa, anche con esito negativo), `CANCELLED`, `EXPIRED`,
-  `SENSOR` (`IDLE ↔ WARMUP` per un cambio di presenza di A2).
+  `PRESENCE` (tra le fasi a riposo per un cambio di presenza degli Arduino).
   Helper `event.isExpiryOf(Phase)` per i capitoli 6 e 7.
 - Un'eccezione di un listener durante la scadenza viene loggata nel thread del timer, non persa.
 - Gli eventi si pubblicano **fuori** dal blocco critico.
@@ -405,6 +413,7 @@ rileggere l'utente dal DB. Il tempo viene da un bean `Clock` (`config/TimeConfig
   |-------|--------------|-----------------|
   | `IDLE` | `IDLE` | `IDLE` |
   | `WARMUP` | `IDLE` | `IDLE` (A2 è già viola per conto suo) |
+  | `OFFLINE` | `IDLE` | `IDLE` |
   | `SIGNUP` | `SIGNUP` + `request_id` + `expires_in_s` (arrotondato per eccesso, min 0) | `IDLE` |
   | `MEASURING` | `BUSY` | `MEASURING` + `user_id` + `name` |
 
@@ -451,15 +460,16 @@ Obiettivo: PROJECT_SPECS §3.1 end-to-end.
 **`MeasurementService`**:
 - `void onCardScanned(String rawUid)` (chiamato dall'handler di `nfc/scan`):
   1. Normalizza l'UID (`InvalidDeviceMessageException` se malformato: scartato dal dispatcher).
-  2. Se lo stato non è a riposo (`IDLE` o `WARMUP`): pubblica `ScanRejectedEvent(currentPhase)` e termina **senza** lanciare
+  2. Se lo stato non è a riposo (`IDLE`, `WARMUP` o `OFFLINE`): pubblica `ScanRejectedEvent(currentPhase)` e termina **senza** lanciare
      eccezioni (è un caso previsto, non un errore). Il controllo avviene prima della ricerca sul DB.
   3. Se la card non è registrata: pubblica `UnknownCardScannedEvent(uid)` e termina.
-  4. Se la fase è `WARMUP` o `DevicePresenceService.sensorNotReady()` (A2 dichiarato offline o con `ready: false`; mai
-     visto = pronto, per i firmware senza presenza): pubblica
-     `MeasurementFailedEvent(null, user, SENSOR_NOT_READY)` e termina, senza avviare la misura.
+  4. Se la fase è `WARMUP` o `DevicePresenceService.sensorNotReady()` (A2 offline, mai sentito o con
+     `ready: false`): pubblica `MeasurementFailedEvent(null, user, SENSOR_NOT_READY)` e termina, senza
+     avviare la misura. Se invece la fase non è `IDLE` per il solo A1 offline (scan da un lettore di cui
+     si è persa la presenza): `ScanRejectedEvent(OFFLINE)`, cioè feedback `BUSY`.
   5. Altrimenti chiama `beginMeasurement(user.id(), user.fullName())` e pubblica
      `MeasurementStartedEvent(requestId, user)`. Se `beginMeasurement` lancia `SystemBusyException` (corsa con un altro scan), si
-     comporta come al punto 2; se nel frattempo il sistema è passato a `WARMUP`, come al punto 4.
+     comporta come al punto 2; se nel frattempo il sensore non è più pronto, come al punto 4.
 - `void onMeasureResult(MeasureResultMessage msg)` (`@Transactional`, handler di
   `measure/result`):
   - Verifica che `request_id` e `user_id` corrispondano alla misura in corso; altrimenti log WARN e
@@ -655,7 +665,7 @@ Per il tab Utenti della dashboard (PROJECT_SPECS §5b, §5d).
   `deleteUser` (prima `MeasurementRepository.deleteByUserId`, poi l'utente), `deleteAllUsers`,
   `deleteAllMeasurements` (`deleteAllInBatch`).
 - Le eliminazioni chiamano `requireIdle`: `SystemBusyException` (409) durante una misura o un signup,
-  per non togliere utente o misura a un flusso in corso. In `WARMUP` sono permesse (fase a riposo). La modifica del nome è sempre permessa.
+  per non togliere utente o misura a un flusso in corso. In `WARMUP` e `OFFLINE` sono permesse (fasi a riposo). La modifica del nome è sempre permessa.
 - Ogni modifica pubblica `DataChangedEvent(USERS | MEASUREMENTS)`; il listener WebSocket, dopo il commit,
   manda la `leaderboard` aggiornata e `data_changed`.
 - Controller: `UsersController` (`GET`, `PATCH /{id}`, `DELETE /{id}`, `DELETE`), `MeasurementsController`
@@ -690,9 +700,8 @@ del sistema, così dashboard e API mostrano che si accettano solo registrazioni 
 
 - `Phase.WARMUP`, fase a riposo come `IDLE` (`SystemState.isResting()`). Transizioni in
   `SystemStateService` (capitolo 4): `IDLE ↔ WARMUP` su `DevicePresenceChangedEvent` del sensore
-  (`Reason.SENSOR`), `WARMUP → SIGNUP` permesso, `WARMUP → MEASURING` no; a fine operazione si torna a
-  quello dei due che vale in quel momento. A2 offline non è `WARMUP` (resta `IDLE`, login comunque rifiutati
-  con `sensor_not_ready`).
+  (`Reason.PRESENCE`), `WARMUP → SIGNUP` permesso, `WARMUP → MEASURING` no; a fine operazione si torna
+  alla fase a riposo che vale in quel momento. A2 offline non è `WARMUP` ma `OFFLINE` (capitolo 14).
 - MQTT invariato: per A1 e A2 `WARMUP` è `IDLE` (A1 resta verde e risponde a un login con
   `ERROR sensor_not_ready`; A2 è viola per il suo stato locale).
 - `status` su WebSocket e `GET /api/status` possono valere `WARMUP`. Eliminazioni e reset permessi.
@@ -701,6 +710,29 @@ del sistema, così dashboard e API mostrano che si accettano solo registrazioni 
 presenza), `MeasurementServiceTests` (login in `WARMUP`, card sconosciuta, corsa sull'avvio),
 `AdminServiceTests`, `DeviceStatusListenerTests`, `MeasurementFlowIntegrationTests` (presenza `ready: false`
 → `WARMUP`, login rifiutato, A1 sempre `IDLE`).
+
+## Capitolo 14 — Fase `OFFLINE` ✅
+
+Il sistema è pronto (`IDLE`) solo con entrambi gli Arduino online (PROJECT_SPECS §4.1). Prima un Arduino
+spento lasciava il sistema `IDLE`: con A2 offline i login erano rifiutati, con A1 offline la dashboard
+diceva comunque "Pronto", e un A2 mai sentito contava come pronto.
+
+- `Phase.OFFLINE`, fase a riposo con la priorità più alta: A1 o A2 offline o mai sentito. Il BE parte
+  in `OFFLINE` e ci resta finché non riceve le presenze retained. `SystemStateService` tiene la presenza
+  di entrambi (`updatePresence`, `Reason.PRESENCE`); `DevicePresenceService.sensorNotReady()` non ha più
+  l'eccezione "mai visto = pronto".
+- Signup: ammesso con il solo A2 offline; con A1 offline `ReaderOfflineException` → `409`
+  `reader_offline` (la dashboard disabilita già il tasto). Misura: solo da `IDLE`.
+- Un Arduino che cade durante un'operazione non la interrompe: scorre il timeout, poi `OFFLINE`.
+- Login in `OFFLINE`: `sensor_not_ready` se è spento A2; se risulta spento solo A1 (scan da un lettore di
+  cui si è persa la presenza) feedback `BUSY`.
+- MQTT invariato: `OFFLINE` è `IDLE` per entrambi. Eliminazioni e reset permessi.
+
+**Test**: `SystemStateServiceTests` (avvio `OFFLINE`, priorità su `WARMUP`, signup con A2 o A1 offline,
+caduta durante un'operazione), `MeasurementServiceTests`, `DeviceStatusListenerTests`, `AdminServiceTests`,
+`SignupControllerTests` e `GlobalExceptionHandlerTests` (`reader_offline`), `DevicePresenceServiceTests`,
+`SignupFlowIntegrationTests` (A1 offline → `409`). Gli integration test mettono online entrambi gli Arduino
+in memoria (`DevicePresenceService.update`) prima di ogni test, per non dipendere dai retained sul broker.
 
 ---
 
@@ -719,7 +751,7 @@ presenza), `MeasurementServiceTests` (login in `WARMUP`, card sconosciuta, corsa
 | `SignupExpiredEvent(requestId)` | `SignupService` | SSE, MQTT feedback |
 | `SignupCancelledEvent(requestId)` | `SignupService` | SSE (`cancelled`), MQTT feedback `CANCELLED` |
 | `SignupCompletedEvent` (anche) | `SignupService` | WS `user_registered` (after commit) |
-| `DevicePresenceChangedEvent(device, presence)` | `DevicePresenceService` | WS `devices`, `SystemStateService` (`IDLE ↔ WARMUP`) |
+| `DevicePresenceChangedEvent(device, presence)` | `DevicePresenceService` | WS `devices`, `SystemStateService` (fase a riposo) |
 | `DataChangedEvent(scope)` | `AdminService` | WS `leaderboard` + `data_changed` (after commit) |
 | `SettingsChangedEvent(settings)` | `SettingsService` | WS `settings` |
 

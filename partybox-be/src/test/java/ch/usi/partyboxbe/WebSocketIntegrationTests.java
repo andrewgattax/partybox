@@ -51,12 +51,14 @@ class WebSocketIntegrationTests {
     final List<Long> createdUsers = new ArrayList<>();
 
     /**
-     * Sensore pronto, a prescindere dalla presenza retained sul broker: un A2 vero sullo stesso broker
-     * (o il suo Last Will) farebbe rifiutare i login con sensor_not_ready. Prima di aprire i WebSocket,
+     * Arduino online e sensore pronto, a prescindere dalla presenza retained sul broker: un A2 vero sullo
+     * stesso broker (o il suo Last Will) farebbe rifiutare i login con sensor_not_ready, senza A1 il
+     * sistema sarebbe OFFLINE. Prima di aprire i WebSocket,
      * così l'eventuale messaggio devices finisce nello snapshot.
      */
     @BeforeEach
     void sensorReady() {
+        presenceService.update(Device.NFC, true, null);
         presenceService.update(Device.SENSOR, true, true);
     }
 

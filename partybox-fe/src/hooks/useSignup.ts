@@ -10,6 +10,8 @@ export type SignupState =
   | { phase: 'failed'; reason: SignupFailReason }
   | { phase: 'expired' }
   | { phase: 'busy'; detail?: string }
+  /** 409 `reader_offline`: il lettore NFC è spento, nessuna card potrebbe essere scansionata. */
+  | { phase: 'reader_offline' }
   | { phase: 'invalid'; errors: FieldViolation[]; detail?: string }
   | { phase: 'error'; message: string }
   | { phase: 'cancelled' }
@@ -57,6 +59,7 @@ export function useSignup() {
       if (err instanceof ProblemError) {
         const p = err.problem
         if (p.code === 'system_busy') setState({ phase: 'busy', detail: p.detail })
+        else if (p.code === 'reader_offline') setState({ phase: 'reader_offline' })
         else if (p.code === 'validation_failed') setState({ phase: 'invalid', errors: p.errors ?? [], detail: p.detail })
         else setState({ phase: 'error', message: p.detail ?? p.title ?? `Errore ${p.status}` })
       } else {

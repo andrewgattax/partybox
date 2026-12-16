@@ -13,6 +13,7 @@ import ch.usi.partyboxbe.dto.api.DevicePresenceDto;
 import ch.usi.partyboxbe.event.DevicePresenceChangedEvent;
 import ch.usi.partyboxbe.event.SystemStateChangedEvent;
 import ch.usi.partyboxbe.event.SystemStateChangedEvent.Reason;
+import ch.usi.partyboxbe.exception.ReaderOfflineException;
 import ch.usi.partyboxbe.exception.StaleRequestException;
 import ch.usi.partyboxbe.exception.SystemBusyException;
 import ch.usi.partyboxbe.model.Device;
@@ -62,15 +63,22 @@ class SystemStateServiceTests {
         }).when(scheduler).schedule(any(Runnable.class), any(Instant.class));
 
         events = Collections.synchronizedList(new ArrayList<>());
-        var props = new PartyboxProperties(
+        service = new SystemStateService(props(), scheduler, Clock.fixed(NOW, ZoneOffset.UTC), events::add);
+        // si parte da OFFLINE: i test partono con entrambi gli Arduino online, cioè da IDLE
+        service.updatePresence(Device.NFC, true, null);
+        service.updatePresence(Device.SENSOR, true, true);
+        events.clear();
+    }
+
+    static PartyboxProperties props() {
+        return new PartyboxProperties(
                 new PartyboxProperties.Signup(Duration.ofSeconds(30), Duration.ofSeconds(5), Duration.ofSeconds(5)),
                 new PartyboxProperties.Measurement(Duration.ofSeconds(15)),
                 new PartyboxProperties.Cors(List.of("http://*:5173")));
-        service = new SystemStateService(props, scheduler, Clock.fixed(NOW, ZoneOffset.UTC), events::add);
     }
 
     @Test
-    void startsIdle() {
+    void startsIdleOnceBothDevicesAreOnline() {
         assertThat(service.current()).isEqualTo(SystemState.idle());
     }
 
@@ -176,23 +184,23 @@ class SystemStateServiceTests {
 
     @Test
     void sensorWarmupSwitchesBetweenIdleAndWarmup() {
-        service.updateSensorWarmup(true);
+        service.updatePresence(Device.SENSOR, true, false);
         assertThat(service.current()).isEqualTo(SystemState.warmup());
         assertThat(lastEvent()).isEqualTo(
-                new SystemStateChangedEvent(SystemState.idle(), SystemState.warmup(), Reason.SENSOR));
+                new SystemStateChangedEvent(SystemState.idle(), SystemState.warmup(), Reason.PRESENCE));
 
-        service.updateSensorWarmup(true); // nessun cambio, nessun evento
+        service.updatePresence(Device.SENSOR, true, false); // nessun cambio, nessun evento
         assertThat(events).hasSize(1);
 
-        service.updateSensorWarmup(false);
+        service.updatePresence(Device.SENSOR, true, true);
         assertThat(service.current()).isEqualTo(SystemState.idle());
         assertThat(lastEvent()).isEqualTo(
-                new SystemStateChangedEvent(SystemState.warmup(), SystemState.idle(), Reason.SENSOR));
+                new SystemStateChangedEvent(SystemState.warmup(), SystemState.idle(), Reason.PRESENCE));
     }
 
     @Test
     void signupIsAllowedDuringWarmupAndReturnsToWarmup() {
-        service.updateSensorWarmup(true);
+        service.updatePresence(Device.SENSOR, true, false);
 
         SystemState signup = service.beginSignup("Mario Rossi");
         assertThat(lastEvent()).isEqualTo(new SystemStateChangedEvent(SystemState.warmup(), signup, Reason.STARTED));
@@ -203,7 +211,7 @@ class SystemStateServiceTests {
 
     @Test
     void measurementIsRefusedDuringWarmup() {
-        service.updateSensorWarmup(true);
+        service.updatePresence(Device.SENSOR, true, false);
 
         assertThatThrownBy(() -> service.beginMeasurement(42, "Mario Rossi"))
                 .isInstanceOf(SystemBusyException.class)
@@ -212,11 +220,11 @@ class SystemStateServiceTests {
     }
 
     @Test
-    void warmupChangeDuringOperationAppliesAtTheEnd() {
+    void presenceChangeDuringOperationAppliesAtTheEnd() {
         SystemState signup = service.beginSignup("Mario Rossi");
         int eventsBefore = events.size();
 
-        service.updateSensorWarmup(true);
+        service.updatePresence(Device.SENSOR, true, false);
         assertThat(service.current()).isEqualTo(signup);
         assertThat(events).hasSize(eventsBefore);
 
@@ -224,26 +232,82 @@ class SystemStateServiceTests {
         assertThat(service.current()).isEqualTo(SystemState.warmup());
 
         SystemState second = service.beginSignup("Luigi Verdi");
-        service.updateSensorWarmup(false); // il sensore finisce di scaldarsi durante la registrazione
+        service.updatePresence(Device.SENSOR, true, true); // il sensore finisce di scaldarsi durante la registrazione
         service.cancel(second.requestId());
         assertThat(service.current()).isEqualTo(SystemState.idle());
+
+        // A2 cade durante una misura: la misura resta in corso, alla fine OFFLINE
+        SystemState measuring = service.beginMeasurement(42, "Mario Rossi");
+        service.updatePresence(Device.SENSOR, false, null);
+        assertThat(service.current()).isEqualTo(measuring);
+        scheduled.getLast().task().run(); // timeout della misura
+        assertThat(service.current()).isEqualTo(SystemState.offline());
     }
 
     @Test
-    void presenceEventsOfTheSensorDriveTheWarmup() {
+    void startsOfflineUntilBothDevicesAreOnline() {
+        SystemStateService fresh = new SystemStateService(props(), scheduler, Clock.fixed(NOW, ZoneOffset.UTC), e -> {});
+        assertThat(fresh.current()).isEqualTo(SystemState.offline());
+
+        fresh.updatePresence(Device.NFC, true, null);
+        assertThat(fresh.current()).isEqualTo(SystemState.offline());
+
+        fresh.updatePresence(Device.SENSOR, true, true);
+        assertThat(fresh.current()).isEqualTo(SystemState.idle());
+    }
+
+    @Test
+    void offlineWinsOverWarmup() {
+        service.updatePresence(Device.SENSOR, true, false);
+        service.updatePresence(Device.NFC, false, null);
+        assertThat(service.current()).isEqualTo(SystemState.offline());
+        assertThat(lastEvent()).isEqualTo(
+                new SystemStateChangedEvent(SystemState.warmup(), SystemState.offline(), Reason.PRESENCE));
+
+        service.updatePresence(Device.NFC, true, null);
+        assertThat(service.current()).isEqualTo(SystemState.warmup());
+    }
+
+    @Test
+    void signupIsAllowedWithOnlyTheSensorOffline() {
+        service.updatePresence(Device.SENSOR, false, null);
+        assertThat(service.current()).isEqualTo(SystemState.offline());
+
+        SystemState signup = service.beginSignup("Mario Rossi");
+        assertThat(signup.phase()).isEqualTo(Phase.SIGNUP);
+        assertThatThrownBy(() -> service.beginMeasurement(42, "Mario Rossi")).isInstanceOf(SystemBusyException.class);
+
+        service.complete(signup.requestId());
+        assertThat(service.current()).isEqualTo(SystemState.offline());
+        assertThatThrownBy(() -> service.beginMeasurement(42, "Mario Rossi"))
+                .isInstanceOf(SystemBusyException.class)
+                .hasMessageContaining("offline");
+    }
+
+    @Test
+    void signupIsRefusedWithTheReaderOffline() {
+        service.updatePresence(Device.NFC, false, null);
+        int eventsBefore = events.size();
+
+        assertThatThrownBy(() -> service.beginSignup("Mario Rossi")).isInstanceOf(ReaderOfflineException.class);
+        assertThat(service.current()).isEqualTo(SystemState.offline());
+        assertThat(events).hasSize(eventsBefore);
+        assertThat(scheduled).isEmpty();
+    }
+
+    @Test
+    void presenceEventsDriveTheRestingPhase() {
         Instant since = NOW;
         service.onPresenceChanged(new DevicePresenceChangedEvent(Device.SENSOR, new DevicePresenceDto(true, false, since)));
         assertThat(service.current()).isEqualTo(SystemState.warmup());
 
-        // A1 non conta
         service.onPresenceChanged(new DevicePresenceChangedEvent(Device.NFC, new DevicePresenceDto(false, null, since)));
-        assertThat(service.current()).isEqualTo(SystemState.warmup());
+        assertThat(service.current()).isEqualTo(SystemState.offline());
 
-        // offline non è riscaldamento
+        service.onPresenceChanged(new DevicePresenceChangedEvent(Device.NFC, new DevicePresenceDto(true, null, since)));
         service.onPresenceChanged(new DevicePresenceChangedEvent(Device.SENSOR, new DevicePresenceDto(false, null, since)));
-        assertThat(service.current()).isEqualTo(SystemState.idle());
+        assertThat(service.current()).isEqualTo(SystemState.offline());
 
-        service.onPresenceChanged(new DevicePresenceChangedEvent(Device.SENSOR, new DevicePresenceDto(true, false, since)));
         service.onPresenceChanged(new DevicePresenceChangedEvent(Device.SENSOR, new DevicePresenceDto(true, true, since)));
         assertThat(service.current()).isEqualTo(SystemState.idle());
     }
@@ -261,6 +325,8 @@ class SystemStateServiceTests {
                         throw new IllegalStateException("listener rotto");
                     }
                 });
+        failing.updatePresence(Device.NFC, true, null);
+        failing.updatePresence(Device.SENSOR, true, true);
         failing.beginSignup("Mario Rossi");
 
         assertThatCode(() -> scheduled.getFirst().task().run()).doesNotThrowAnyException();

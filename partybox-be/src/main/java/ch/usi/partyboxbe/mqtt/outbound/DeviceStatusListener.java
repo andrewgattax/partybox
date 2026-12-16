@@ -83,9 +83,10 @@ public class DeviceStatusListener {
     }
 
     NfcStatusMessage nfcStatus(SystemState state) {
-        // WARMUP non esiste per A1: resta IDLE e un login riceve ERROR sensor_not_ready (PROJECT_SPECS §4.2)
+        // WARMUP e OFFLINE non esistono per A1: resta IDLE e un login riceve ERROR sensor_not_ready
+        // (PROJECT_SPECS §4.2); se è A1 a essere offline, troverà il retained IDLE quando torna
         return switch (state.phase()) {
-            case IDLE, WARMUP -> NfcStatusMessage.idle();
+            case IDLE, WARMUP, OFFLINE -> NfcStatusMessage.idle();
             case SIGNUP -> NfcStatusMessage.signup(state.requestId(), secondsLeft(state), state.userName());
             case MEASURING -> NfcStatusMessage.busy(state.userId(), state.userName());
         };
@@ -94,7 +95,7 @@ public class DeviceStatusListener {
     static SensorStatusMessage sensorStatus(SystemState state) {
         return switch (state.phase()) {
             // in WARMUP A2 è già viola per conto suo (stato locale): dal BE riceve IDLE
-            case IDLE, WARMUP, SIGNUP -> SensorStatusMessage.idle();
+            case IDLE, WARMUP, OFFLINE, SIGNUP -> SensorStatusMessage.idle();
             case MEASURING -> SensorStatusMessage.measuring(state.userId(), state.userName());
         };
     }

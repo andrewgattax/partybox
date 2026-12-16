@@ -347,9 +347,10 @@
 }
 .sysstate--idle { --state: var(--green); }
 .sysstate--warmup { --state: var(--violet); }
+.sysstate--offline { --state: var(--red); }
 .sysstate--signup { --state: var(--blue); }
 .sysstate--measuring { --state: var(--yellow); }
-.sysstate--unknown { --state: var(--red); }
+.sysstate--unknown { --state: var(--dim); }
 
 .dash .sysstate {
   background:

@@ -143,6 +143,30 @@ class MeasurementServiceTests {
         }
 
         @Test
+        void sensorOfflineRefusesLoginAsSensorNotReady() {
+            when(stateService.current()).thenReturn(SystemState.offline());
+            when(userService.findByCard("04A1B2C3")).thenReturn(Optional.of(MARIO));
+            when(presenceService.sensorNotReady()).thenReturn(true);
+
+            service.onCardScanned("04A1B2C3");
+
+            assertThat(events).containsExactly(
+                    new MeasurementFailedEvent(null, MARIO, MeasurementFailedEvent.Reason.SENSOR_NOT_READY));
+            verify(stateService, never()).beginMeasurement(anyLong(), anyString());
+        }
+
+        @Test
+        void offlineReaderWithReadySensorTreatsScanAsBusy() {
+            when(stateService.current()).thenReturn(SystemState.offline());
+            when(userService.findByCard("04A1B2C3")).thenReturn(Optional.of(MARIO));
+
+            service.onCardScanned("04A1B2C3");
+
+            assertThat(events).containsExactly(new ScanRejectedEvent(Phase.OFFLINE));
+            verify(stateService, never()).beginMeasurement(anyLong(), anyString());
+        }
+
+        @Test
         void busySystemRejectsScanWithoutLookingUpTheCard() {
             when(stateService.current()).thenReturn(MEASURING_MARIO);
 

@@ -23,6 +23,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.scheduling.TaskScheduler;
@@ -57,9 +59,11 @@ class DeviceStatusListenerTests {
         verify(publisher).publishSensorStatus(SensorStatusMessage.idle());
     }
 
-    @Test
-    void warmupLooksIdleToBothDevices() {
-        when(stateService.current()).thenReturn(SystemState.warmup());
+    @ParameterizedTest
+    @ValueSource(strings = {"WARMUP", "OFFLINE"})
+    void restingPhasesLookIdleToBothDevices(String phase) {
+        when(stateService.current()).thenReturn(
+                phase.equals("WARMUP") ? SystemState.warmup() : SystemState.offline());
 
         listener.publishCurrentState();
 

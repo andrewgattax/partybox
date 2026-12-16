@@ -110,13 +110,15 @@ class AdminServiceTests {
     }
 
     @Test
-    void deletionsAreAllowedDuringWarmup() {
-        when(stateService.current()).thenReturn(SystemState.warmup());
+    void deletionsAreAllowedInEveryRestingPhase() {
+        when(stateService.current()).thenReturn(SystemState.warmup(), SystemState.offline());
 
         service.deleteAllMeasurements();
+        service.deleteAllMeasurements();
 
-        verify(measurements).deleteAllInBatch();
-        assertThat(events).containsExactly(new DataChangedEvent(Scope.MEASUREMENTS));
+        verify(measurements, org.mockito.Mockito.times(2)).deleteAllInBatch();
+        assertThat(events).containsExactly(
+                new DataChangedEvent(Scope.MEASUREMENTS), new DataChangedEvent(Scope.MEASUREMENTS));
     }
 
     @Test

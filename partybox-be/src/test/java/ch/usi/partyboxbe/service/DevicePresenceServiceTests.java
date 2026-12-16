@@ -70,8 +70,8 @@ class DevicePresenceServiceTests {
     }
 
     @Test
-    void sensorNotReadyOnlyWhenDeclaredOfflineOrWarmingUp() {
-        assertThat(service.sensorNotReady()).as("mai sentito: firmware senza presenza").isFalse();
+    void sensorNotReadyUnlessOnlineAndNotWarmingUp() {
+        assertThat(service.sensorNotReady()).as("mai sentito").isTrue();
 
         service.update(Device.SENSOR, true, null);
         assertThat(service.sensorNotReady()).as("online, ready non dichiarato").isFalse();

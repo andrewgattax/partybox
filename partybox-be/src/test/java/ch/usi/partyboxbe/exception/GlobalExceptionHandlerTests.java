@@ -45,6 +45,7 @@ class GlobalExceptionHandlerTests {
         "card_not_registered,     404, card_not_registered",
         "card_already_registered, 409, card_already_registered",
         "system_busy,             409, system_busy",
+        "reader_offline,          409, reader_offline",
         "stale_request,           409, stale_request",
         "invalid_device_message,  400, invalid_device_message",
     })
@@ -156,6 +157,7 @@ class GlobalExceptionHandlerTests {
                 case "card_not_registered" -> new CardNotRegisteredException();
                 case "card_already_registered" -> new CardAlreadyRegisteredException();
                 case "system_busy" -> new SystemBusyException("Misura in corso");
+                case "reader_offline" -> new ReaderOfflineException();
                 case "stale_request" -> new StaleRequestException(UUID.randomUUID());
                 case "invalid_device_message" -> new InvalidDeviceMessageException("UID malformato");
                 default -> new IllegalArgumentException(type);

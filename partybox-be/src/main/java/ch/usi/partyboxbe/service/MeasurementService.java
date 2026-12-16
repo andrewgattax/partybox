@@ -72,6 +72,12 @@ public class MeasurementService {
             sensorNotReady(u);
             return;
         }
+        if (!state.isIdle()) {
+            // OFFLINE per il solo A1: uno scan da un lettore che il BE crede spento (presenza persa o
+            // client senza presenza). Il sistema non è pronto: lo si tratta come occupato.
+            reject(uid, state.phase());
+            return;
+        }
 
         SystemState measuring;
         try {
@@ -79,7 +85,7 @@ public class MeasurementService {
         } catch (SystemBusyException e) {
             // tra il controllo e l'avvio è partito un altro scan o un signup, o il sensore è tornato in riscaldamento
             SystemState now = stateService.current();
-            if (now.phase() == Phase.WARMUP) {
+            if (now.phase() == Phase.WARMUP || presenceService.sensorNotReady()) {
                 sensorNotReady(u);
             } else {
                 reject(uid, now.phase());
