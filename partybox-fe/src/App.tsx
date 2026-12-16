@@ -2,12 +2,14 @@ import { useEffect } from 'react'
 import { useLiveFeed } from './hooks/useLiveFeed'
 import { DashboardPage } from './pages/DashboardPage'
 import { LeaderboardPage } from './pages/LeaderboardPage'
+import { PresentationPage } from './pages/PresentationPage'
 import { navigate, useRoute } from './router'
 
 /**
  * Due schermate sullo stesso feed live:
  * - `/leaderboard` per il TV sopra il DJ
  * - `/dashboard` per il portatile dell'operatore
+ * più `/presentation`, sfondo statico per presentare il progetto (non usa il feed).
  */
 export default function App() {
   const route = useRoute()
@@ -18,6 +20,7 @@ export default function App() {
   }, [route])
 
   if (route === '/leaderboard') return <LeaderboardPage feed={feed} />
+  if (route === '/presentation') return <PresentationPage />
   if (route === '/dashboard' || route === '/dashboard/users') {
     return <DashboardPage feed={feed} tab={route === '/dashboard/users' ? 'users' : 'monitor'} />
   }
@@ -28,6 +31,7 @@ const TITLES = {
   '/leaderboard': 'Partybox — Classifica',
   '/dashboard': 'Partybox — Dashboard',
   '/dashboard/users': 'Partybox — Utenti',
+  '/presentation': 'PartyBox',
   '/': 'Partybox',
 } as const
 
@@ -43,6 +47,10 @@ function Home() {
         <a href="/dashboard" onClick={(e) => (e.preventDefault(), navigate('/dashboard'))}>
           <strong>Dashboard</strong>
           <span>Postazione operatore: registrazioni e dispositivi</span>
+        </a>
+        <a href="/presentation" onClick={(e) => (e.preventDefault(), navigate('/presentation'))}>
+          <strong>Presentazione</strong>
+          <span>Sfondo per presentare il progetto (F per lo schermo intero)</span>
         </a>
       </nav>
     </main>
