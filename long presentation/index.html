@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PartyBox</title>
+<style>
+  :root {
+    --bg: #151517;
+    --bg-2: #1c1c1f;
+    --line: #3a3a40;
+    --fg: #f5f5f3;
+    --muted: #8d8d94;
+    --purple: #8b5cf6;
+    --purple-soft: rgba(139, 92, 246, 0.16);
+    --yellow: #f5c84c;
+    --ease: cubic-bezier(0.77, 0, 0.18, 1);
+    --font: "Helvetica Neue", Helvetica, "Univers", "Univers LT Std", Arial, sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font);
+    -webkit-font-smoothing: antialiased;
+    cursor: default;
+    user-select: none;
+  }
+
+  body::before {
+    /* vignette leggera per dare profondità al nero */
+    content: "";
+    position: fixed; inset: 0;
+    background:
+      radial-gradient(ellipse 80% 70% at 50% 45%, rgba(255,255,255,0.035), transparent 70%),
+      radial-gradient(ellipse 60% 50% at 100% 100%, rgba(139,92,246,0.07), transparent 70%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* ---------- cornice ---------- */
+  .frame {
+    position: fixed; inset: 0;
+    pointer-events: none;
+    z-index: 10;
+  }
+  .frame__brand {
+    position: absolute; left: 4vw; bottom: 3.4vh;
+    font-size: 0.8vw; letter-spacing: 0.32em; text-transform: uppercase;
+    color: var(--muted);
+    display: flex; align-items: center; gap: 0.9em;
+  }
+  .frame__brand::before {
+    content: ""; width: 0.55em; height: 0.55em; background: var(--yellow);
+  }
+  .frame__count {
+    position: absolute; right: 4vw; bottom: 3.4vh;
+    font-size: 0.8vw; letter-spacing: 0.2em;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .frame__count b { color: var(--fg); font-weight: 500; }
+  .frame__progress {
+    position: absolute; left: 0; top: 0; height: 3px;
+    background: linear-gradient(90deg, var(--purple), var(--yellow));
+    transition: width 0.8s var(--ease);
+  }
+
+  /* ---------- slide e swoosh ---------- */
+  .deck { position: fixed; inset: 0; z-index: 1; }
+
+  .slide {
+    position: absolute; inset: 0;
+    transition:
+      transform 0.9s var(--ease),
+      opacity 0.9s var(--ease),
+      filter 0.9s var(--ease);
+    will-change: transform, opacity;
+  }
+  .slide.is-left  { transform: translateX(-110%) skewX(6deg);  opacity: 0; filter: blur(6px); }
+  .slide.is-right { transform: translateX(110%)  skewX(-6deg); opacity: 0; filter: blur(6px); }
+  .slide.is-active { transform: none; opacity: 1; filter: none; }
+  .slide.no-anim, .slide.no-anim * { transition: none !important; }
+
+  .center {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    text-align: center;
+  }
+
+  .eyebrow {
+    font-size: 0.85vw; letter-spacing: 0.4em; text-transform: uppercase;
+    color: var(--purple);
+    font-weight: 500;
+  }
+
+  /* ---------- 1. titolo ---------- */
+  .hero__title {
+    font-size: 11vw;
+    font-weight: 700;
+    letter-spacing: -0.045em;
+    line-height: 0.9;
+  }
+  .hero__title span { color: var(--yellow); }
+  .hero__rule {
+    width: 6vw; height: 3px; margin: 4.2vh 0 3.6vh;
+    background: var(--purple);
+  }
+  .hero__names {
+    font-size: 1.35vw;
+    font-weight: 300;
+    letter-spacing: 0.06em;
+    color: #d6d6d9;
+  }
+  .hero__names i {
+    font-style: normal;
+    color: var(--purple);
+    margin: 0 1.1em;
+  }
+
+  /* ---------- titoli che salgono (slide a più passi) ---------- */
+  .stitle {
+    position: absolute;
+    left: 50%; top: 50%;
+    transform: translate(-50%, -50%) scale(1);
+    transform-origin: 50% 50%;
+    white-space: nowrap;
+    text-align: center;
+    font-size: 6vw;
+    font-weight: 700;
+    letter-spacing: -0.035em;
+    transition: top 1s var(--ease), transform 1s var(--ease);
+    z-index: 2;
+  }
+  .stitle .eyebrow {
+    display: block;
+    margin-bottom: 2.2vh;
+    font-size: 0.85vw;
+    letter-spacing: 0.4em;
+    transition: opacity 0.5s ease;
+  }
+  .slide.step-1 .stitle,
+  .slide.step-2 .stitle,
+  .slide.step-3 .stitle,
+  .slide.step-4 .stitle {
+    top: 12vh;
+    transform: translate(-50%, -50%) scale(0.5);
+  }
+  .slide.step-1 .stitle .eyebrow,
+  .slide.step-2 .stitle .eyebrow,
+  .slide.step-3 .stitle .eyebrow,
+  .slide.step-4 .stitle .eyebrow { opacity: 0; }
+
+  /* ---------- 2. scopo ---------- */
+  .purpose {
+    position: absolute;
+    left: 50%; top: 56%;
+    transform: translate(-50%, -50%);
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2.6vw;
+    width: 74vw;
+  }
+  .card {
+    position: relative;
+    padding: 5.2vh 3vw 5.6vh;
+    background: linear-gradient(160deg, #202024, #19191c);
+    border: 1px solid var(--line);
+    text-align: left;
+    opacity: 0;
+    transform: translateY(5vh);
+    transition: opacity 0.8s var(--ease), transform 0.8s var(--ease);
+  }
+  .card::before {
+    content: ""; position: absolute; left: -1px; top: -1px; bottom: -1px; width: 4px;
+    background: var(--purple);
+  }
+  .card__num {
+    font-size: 0.95vw; letter-spacing: 0.3em;
+    color: var(--yellow); font-weight: 500;
+    margin-bottom: 5vh;
+    display: flex; align-items: center; gap: 1em;
+  }
+  .card__num::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  .card__text {
+    font-size: 2.6vw;
+    font-weight: 500;
+    line-height: 1.12;
+    letter-spacing: -0.02em;
+  }
+  .card__text em { font-style: normal; color: var(--yellow); }
+  .slide.step-1 .card { opacity: 1; transform: none; }
+  .slide.step-1 .card:nth-child(2) { transition-delay: 0.15s; }
+  .slide.step-1 .card:nth-child(1) { transition-delay: 0.05s; }
+
+  /* ---------- 3. demo ---------- */
+  .demo {
+    font-size: 14vw;
+    font-weight: 700;
+    letter-spacing: -0.04em;
+    line-height: 1;
+  }
+
+  /* ---------- 4. architettura ---------- */
+  .arch {
+    position: absolute;
+    left: 50%; top: 56%;
+    width: min(88vw, 76vh * 1.6);
+    aspect-ratio: 1600 / 1000;
+    transform: translate(-50%, -50%);
+    overflow: hidden;
+    opacity: 0;
+    transition: opacity 0.8s var(--ease) 0.15s;
+  }
+  .slide.step-1 .arch,
+  .slide.step-2 .arch,
+  .slide.step-3 .arch,
+  .slide.step-4 .arch { opacity: 1; }
+
+  .arch__zoom {
+    width: 100%; height: 100%;
+    transform-origin: 0 0;
+    transition: transform 1.2s var(--ease);
+  }
+  .arch svg { width: 100%; height: 100%; display: block; overflow: visible; }
+
+  .arch svg text { font-family: var(--font); fill: var(--fg); }
+  .node rect { fill: #1e1e22; stroke: #d9d9dc; stroke-width: 1.6; }
+  .node .label { font-size: 19px; font-weight: 500; text-anchor: middle; }
+  .node .tech  { font-size: 12.5px; fill: var(--muted); text-anchor: middle; letter-spacing: 0.04em; }
+  .group > rect.frame-rect {
+    fill: rgba(255,255,255,0.015);
+    stroke: #5a5a62; stroke-width: 1.4;
+    transition: stroke 0.6s ease, fill 0.6s ease;
+  }
+  .group .gtitle {
+    font-size: 14px; letter-spacing: 0.32em; text-transform: uppercase;
+    text-anchor: middle; fill: var(--fg); font-weight: 500;
+  }
+  .group .gsub {
+    font-size: 11px; letter-spacing: 0.22em; text-transform: uppercase;
+    text-anchor: middle; fill: var(--muted);
+  }
+  .wire { stroke: #9a9aa2; stroke-width: 1.5; fill: none; }
+  .wire--mqtt { stroke: var(--purple); stroke-width: 2.2; stroke-dasharray: 7 6; animation: flow 1.4s linear infinite; }
+  @keyframes flow { to { stroke-dashoffset: -26; } }
+  .wire-label { font-size: 11px; letter-spacing: 0.25em; fill: var(--purple) !important; text-transform: uppercase; }
+
+  .axis line { stroke: #9a9aa2; stroke-width: 1.6; }
+  .tier rect { fill: none; stroke-width: 1.6; }
+  .tier text { font-size: 17px; letter-spacing: 0.3em; text-anchor: middle; font-weight: 500; }
+  .tier--fog rect { stroke: var(--purple); }
+  .tier--fog text { fill: var(--purple) !important; }
+  .tier--edge rect { stroke: var(--yellow); }
+  .tier--edge text { fill: var(--yellow) !important; }
+  .tier .tsub { font-size: 11.5px; letter-spacing: 0.12em; fill: var(--muted) !important; font-weight: 400; }
+
+  /* evidenziazione del blocco su cui si zooma */
+  .dimmable { transition: opacity 0.9s var(--ease); }
+  .arch[data-focus] .dimmable { opacity: 0.18; }
+  .arch[data-focus="server"] .f-server,
+  .arch[data-focus="box"] .f-box,
+  .arch[data-focus="gun"] .f-gun { opacity: 1; }
+  .arch[data-focus="server"] .f-server > rect.frame-rect,
+  .arch[data-focus="box"] .f-box > rect.frame-rect,
+  .arch[data-focus="gun"] .f-gun > rect.frame-rect { stroke: var(--yellow); fill: rgba(245,200,76,0.03); }
+
+  /* ---------- 5. grazie ---------- */
+  .thanks {
+    font-size: 6.4vw;
+    font-weight: 700;
+    letter-spacing: -0.035em;
+    line-height: 1.02;
+  }
+  .thanks span { color: var(--yellow); }
+</style>
+</head>
+<body>
+
+<div class="frame">
+  <div class="frame__progress" id="progress"></div>
+  <div class="frame__brand">PartyBox</div>
+  <div class="frame__count" id="count"></div>
+</div>
+
+<main class="deck" id="deck">
+
+  <!-- 1. Titolo -->
+  <section class="slide" data-steps="0">
+    <div class="center">
+      <h1 class="hero__title">Party<span>Box</span></h1>
+      <div class="hero__rule"></div>
+      <p class="hero__names">
+        De Finis Matteo Pio<i>|</i>Gatta Andrea<i>|</i>Montaruli Manuel Luca
+      </p>
+    </div>
+  </section>
+
+  <!-- 2. Scopo -->
+  <section class="slide" data-steps="1">
+    <h2 class="stitle">What is the purpose of PartyBox?</h2>
+    <div class="purpose">
+      <div class="card">
+        <div class="card__num">01</div>
+        <p class="card__text">Estimate user's <em>blood ethanol</em> content</p>
+      </div>
+      <div class="card">
+        <div class="card__num">02</div>
+        <p class="card__text">Spice up <em>parties</em></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. Demo -->
+  <section class="slide" data-steps="0">
+    <div class="center">
+      <h2 class="demo">DEMO</h2>
+    </div>
+  </section>
+
+  <!-- 4. Architettura -->
+  <section class="slide" data-steps="4" id="arch-slide">
+    <h2 class="stitle">How does it work?</h2>
+    <div class="arch" id="arch">
+      <div class="arch__zoom" id="arch-zoom">
+        <svg viewBox="0 0 1600 1000" xmlns="http://www.w3.org/2000/svg" aria-label="Architecture">
+          <!-- collegamenti MQTT -->
+          <g class="dimmable f-box">
+            <path class="wire wire--mqtt" d="M 578 470 L 466 688" />
+          </g>
+          <g class="dimmable f-gun">
+            <path class="wire wire--mqtt" d="M 600 470 L 712 707" />
+          </g>
+
+          <!-- Server -->
+          <g class="group dimmable f-server">
+            <rect class="frame-rect" x="385" y="112" width="410" height="362" rx="26" />
+            <text class="gtitle" x="590" y="160">Server</text>
+            <text class="gsub" x="590" y="180">Docker Compose</text>
+
+            <line class="wire" x1="500" y1="271" x2="560" y2="300" />
+            <line class="wire" x1="680" y1="274" x2="620" y2="300" />
+            <line class="wire" x1="589" y1="368" x2="589" y2="400" />
+
+            <g class="node"><rect x="410" y="203" width="130" height="68" rx="10" />
+              <text class="label" x="475" y="234">Database</text><text class="tech" x="475" y="254">MySQL</text></g>
+            <g class="node"><rect x="640" y="206" width="130" height="68" rx="10" />
+              <text class="label" x="705" y="237">Frontend</text><text class="tech" x="705" y="257">React</text></g>
+            <g class="node"><rect x="524" y="300" width="130" height="68" rx="10" />
+              <text class="label" x="589" y="331">Backend</text><text class="tech" x="589" y="351">Spring Boot</text></g>
+            <g class="node"><rect x="524" y="400" width="130" height="68" rx="10" />
+              <text class="label" x="589" y="431">MQTT</text><text class="tech" x="589" y="451">Mosquitto</text></g>
+          </g>
+
+          <!-- Box -->
+          <g class="group dimmable f-box">
+            <rect class="frame-rect" x="100" y="628" width="420" height="252" rx="26" />
+            <text class="gtitle" x="320" y="668">Box</text>
+            <text class="gsub" x="320" y="688">Arduino 1</text>
+
+            <line class="wire" x1="244" y1="712" x2="372" y2="726" />
+            <line class="wire" x1="244" y1="770" x2="372" y2="732" />
+            <line class="wire" x1="244" y1="836" x2="372" y2="738" />
+
+            <g class="node"><rect x="118" y="680" width="126" height="62" rx="10" />
+              <text class="label" x="181" y="717">Display</text></g>
+            <g class="node"><rect x="118" y="748" width="126" height="62" rx="10" />
+              <text class="label" x="181" y="785">Status LED</text></g>
+            <g class="node"><rect x="118" y="816" width="126" height="56" rx="10" />
+              <text class="label" x="181" y="850">NFC Reader</text></g>
+            <g class="node"><rect x="372" y="696" width="134" height="68" rx="10" />
+              <text class="label" x="439" y="727">Controller</text><text class="tech" x="439" y="747">Portenta H7</text></g>
+          </g>
+
+          <!-- The Gun -->
+          <g class="group dimmable f-gun">
+            <rect class="frame-rect" x="640" y="628" width="420" height="252" rx="26" />
+            <text class="gtitle" x="860" y="668">The Gun</text>
+            <text class="gsub" x="860" y="688">Arduino 2</text>
+
+            <line class="wire" x1="790" y1="738" x2="916" y2="712" />
+            <line class="wire" x1="790" y1="744" x2="916" y2="779" />
+            <line class="wire" x1="790" y1="750" x2="916" y2="844" />
+
+            <g class="node"><rect x="656" y="708" width="134" height="68" rx="10" />
+              <text class="label" x="723" y="739">Controller</text><text class="tech" x="723" y="759">Portenta H7</text></g>
+            <g class="node"><rect x="916" y="680" width="130" height="62" rx="10" />
+              <text class="label" x="981" y="717">Status LED</text></g>
+            <g class="node"><rect x="916" y="748" width="130" height="62" rx="10" />
+              <text class="label" x="981" y="776">Ethanol</text><text class="label" x="981" y="798">Sensor</text></g>
+            <g class="node"><rect x="916" y="816" width="130" height="56" rx="10" />
+              <text class="label" x="981" y="850">Display</text></g>
+          </g>
+
+          <!-- asse fog / edge -->
+          <g class="axis dimmable">
+            <line x1="1170" y1="70" x2="1170" y2="950" />
+            <line x1="1140" y1="70" x2="1200" y2="70" />
+            <line x1="1130" y1="545" x2="1210" y2="545" />
+            <line x1="1140" y1="950" x2="1200" y2="950" />
+          </g>
+          <g class="tier tier--fog dimmable">
+            <rect x="1255" y="262" width="300" height="86" rx="18" />
+            <text x="1405" y="302">FOG COMPUTING</text>
+            <text class="tsub" x="1405" y="326">orchestration · storage · UI</text>
+          </g>
+          <g class="tier tier--edge dimmable">
+            <rect x="1255" y="705" width="300" height="86" rx="18" />
+            <text x="1405" y="745">EDGE COMPUTING</text>
+            <text class="tsub" x="1405" y="769">sensing · actuation</text>
+          </g>
+        </svg>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. Grazie -->
+  <section class="slide" data-steps="0">
+    <div class="center">
+      <h2 class="thanks">Thank you for<br>your <span>attention!</span></h2>
+    </div>
+  </section>
+
+</main>
+
+<script>
+  const slides = [...document.querySelectorAll('.slide')];
+  const arch = document.getElementById('arch');
+  const archZoom = document.getElementById('arch-zoom');
+  const progress = document.getElementById('progress');
+  const count = document.getElementById('count');
+
+  // Zone dello schema (coordinate del viewBox 1600×1000) per gli zoom della slide 4
+  const VB = { w: 1600, h: 1000 };
+  const FOCUS = {
+    2: { name: 'server', x: 365, y: 95,  w: 450, h: 395 },
+    3: { name: 'box',    x: 85,  y: 610, w: 450, h: 290 },
+    4: { name: 'gun',    x: 625, y: 610, w: 450, h: 290 },
+  };
+
+  let cur = 0;
+  let step = 0;
+  const stepsOf = i => Number(slides[i].dataset.steps || 0);
+
+  function applyArch(s) {
+    const f = FOCUS[s];
+    if (!f) {
+      archZoom.style.transform = 'translate(0, 0) scale(1)';
+      arch.removeAttribute('data-focus');
+      return;
+    }
+    const k = Math.min(VB.w / f.w, VB.h / f.h) * 0.92;
+    const cx = (f.x + f.w / 2) / VB.w;
+    const cy = (f.y + f.h / 2) / VB.h;
+    // origine 0 0: il centro della zona finisce al centro del riquadro
+    const tx = 50 - k * cx * 100;
+    const ty = 50 - k * cy * 100;
+    archZoom.style.transform = `translate(${tx}%, ${ty}%) scale(${k})`;
+    arch.setAttribute('data-focus', f.name);
+  }
+
+  function render(instant = false) {
+    slides.forEach((el, i) => {
+      if (instant) el.classList.add('no-anim');
+      el.classList.toggle('is-active', i === cur);
+      el.classList.toggle('is-left', i < cur);
+      el.classList.toggle('is-right', i > cur);
+      for (let s = 1; s <= 4; s++) el.classList.toggle('step-' + s, i === cur ? step === s : false);
+    });
+    // le slide già passate restano nello stato finale, quelle future nello stato iniziale
+    slides.forEach((el, i) => {
+      if (i < cur && stepsOf(i)) el.classList.add('step-' + stepsOf(i));
+    });
+
+    const archIdx = slides.indexOf(document.getElementById('arch-slide'));
+    applyArch(cur === archIdx ? step : (cur > archIdx ? 0 : 0));
+
+    const total = slides.reduce((a, _, i) => a + stepsOf(i) + 1, 0);
+    const done = slides.slice(0, cur).reduce((a, _, i) => a + stepsOf(i) + 1, 0) + step + 1;
+    progress.style.width = (done / total * 100) + '%';
+    count.innerHTML = `<b>${String(cur + 1).padStart(2, '0')}</b> / ${String(slides.length).padStart(2, '0')}`;
+    history.replaceState(null, '', `#${cur + 1}.${step}`);
+
+    if (instant) requestAnimationFrame(() => requestAnimationFrame(() =>
+      slides.forEach(el => el.classList.remove('no-anim'))));
+  }
+
+  function next() {
+    if (step < stepsOf(cur)) step++;
+    else if (cur < slides.length - 1) { cur++; step = 0; }
+    render();
+  }
+
+  function prev() {
+    if (step > 0) step--;
+    else if (cur > 0) { cur--; step = stepsOf(cur); }
+    render();
+  }
+
+  document.addEventListener('keydown', e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    switch (e.key) {
+      case 'ArrowRight': case ' ': case 'PageDown': case 'Enter':
+        e.preventDefault(); next(); break;
+      case 'ArrowLeft': case 'PageUp': case 'Backspace':
+        e.preventDefault(); prev(); break;
+      case 'Home':
+        cur = 0; step = 0; render(); break;
+      case 'f': case 'F':
+        if (document.fullscreenElement) document.exitFullscreen();
+        else document.documentElement.requestFullscreen();
+        break;
+    }
+  });
+
+  // ripresa dalla posizione nell'URL (#slide.passo), utile dopo un reload
+  const m = location.hash.match(/^#(\d+)\.(\d+)$/);
+  if (m) {
+    cur = Math.min(Math.max(Number(m[1]) - 1, 0), slides.length - 1);
+    step = Math.min(Number(m[2]), stepsOf(cur));
+  }
+  render(true);
+</script>
+</body>
+</html>
