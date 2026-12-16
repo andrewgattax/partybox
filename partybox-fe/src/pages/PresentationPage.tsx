@@ -1,7 +1,15 @@
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, type CSSProperties } from 'react'
+import { useIsFullscreen } from '../hooks/useFullscreen'
+import { navigate, type Route } from '../router'
 import '@fontsource/poppins/600.css'
 import '@fontsource/poppins/800.css'
 import '../styles/presentation.css'
+
+/** Tasti per passare subito a un'altra pagina, restando a schermo intero. */
+const SHORTCUTS: Partial<Record<string, Route>> = { d: '/dashboard', l: '/leaderboard' }
+
+/** Autori del progetto, nelle celle sotto il titolo. */
+const AUTHORS = ['Manuel Montaruli', 'Andrea Gatta', 'Matteo De Finis']
 
 /** Bollicine che salgono sullo sfondo: posizioni fisse, così la pagina è uguale a ogni apertura. */
 const BUBBLES = Array.from({ length: 22 }, (_, i) => ({
@@ -13,24 +21,20 @@ const BUBBLES = Array.from({ length: 22 }, (_, i) => ({
 
 /**
  * Sfondo per la presentazione del progetto: titolo PARTYBOX nello stile del tabellone, con poche
- * animazioni in loop. Tasto F per lo schermo intero.
+ * animazioni in loop. Tasto F per lo schermo intero (gestito per tutto il sito in App), D per passare subito
+ * alla dashboard e L alla classifica: la navigazione è interna (niente ricaricamento), quindi lo schermo intero resta.
  */
 export function PresentationPage() {
-  const [fullscreen, setFullscreen] = useState(() => document.fullscreenElement != null)
+  const fullscreen = useIsFullscreen()
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() !== 'f' || e.ctrlKey || e.metaKey || e.altKey) return
-      if (document.fullscreenElement) void document.exitFullscreen()
-      else void document.documentElement.requestFullscreen().catch(() => undefined)
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return
+      const to = SHORTCUTS[e.key.toLowerCase()]
+      if (to) navigate(to)
     }
-    const onChange = () => setFullscreen(document.fullscreenElement != null)
     window.addEventListener('keydown', onKey)
-    document.addEventListener('fullscreenchange', onChange)
-    return () => {
-      window.removeEventListener('keydown', onKey)
-      document.removeEventListener('fullscreenchange', onChange)
-    }
+    return () => window.removeEventListener('keydown', onKey)
   }, [])
 
   return (
@@ -55,7 +59,7 @@ export function PresentationPage() {
       <main className="pres__hero">
         <p className="pres__kicker">
           <span className="pres__live" aria-hidden />
-          Progetto IoT
+          Progetto <span className="pres__iot">IoT</span>
         </p>
         <h1 className="pres__title">
           <span className="pres__medal" aria-hidden>
@@ -69,15 +73,11 @@ export function PresentationPage() {
           </span>
         </h1>
         <p className="pres__tagline">
-          <span className="pres__cell">
-            <span>Card NFC</span>
-          </span>
-          <span className="pres__cell">
-            <span>Etilometro</span>
-          </span>
-          <span className="pres__cell pres__cell--gold">
-            <span>Classifica live</span>
-          </span>
+          {AUTHORS.map((name) => (
+            <span key={name} className="pres__cell">
+              <span>{name}</span>
+            </span>
+          ))}
         </p>
       </main>
 
