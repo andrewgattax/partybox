@@ -31,7 +31,9 @@ export function DeviceMonitor(props: {
       ? [`Registrazione card${signupLeft != null ? ` · ${signupLeft}s` : ''}`, { color: 'blue', label: 'blu' }]
       : status.state === 'MEASURING'
         ? ['Occupato (misura in corso)', { color: 'yellow', label: 'giallo' }]
-        : ['Pronto per il login', { color: 'green', label: 'verde' }]
+        : status.state === 'WARMUP'
+          ? ['Pronto, ma i login sono rifiutati (sensore in riscaldamento)', { color: 'green', label: 'verde' }]
+          : ['Pronto per il login', { color: 'green', label: 'verde' }]
 
   // il riscaldamento è uno stato locale di A2 (PROJECT_SPECS §4.4): vale più dello stato comandato
   const sensorState: [string, Led] = sensor?.ready === false

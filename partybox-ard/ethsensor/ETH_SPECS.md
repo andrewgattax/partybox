@@ -320,8 +320,9 @@ WiFi; in `MEASURING` media corrente e soglia in mV (`812/360 mV`), utili per tar
 ## 8. Decisioni confermate
 
 - **Sensore pronto**: presenza con `ready` (false durante il warm-up). Il BE rifiuta i login
-  finché il sensore non è pronto, con il feedback `ERROR sensor_not_ready` ad A1, e la dashboard
-  lo mostra.
+  finché il sensore non è pronto, con il feedback `ERROR sensor_not_ready` ad A1. Con A2 online e
+  `ready: false` tutto il sistema è nella fase `WARMUP` (PROJECT_SPECS §4.1): la dashboard mostra
+  "Riscaldamento" e accetta solo nuove registrazioni. Gli status MQTT non cambiano (A2 riceve `IDLE`).
 - **Soffio continuo** di `BLOW_TIME_MS` sopra linea di base + `BLOW_THRESHOLD_MV` (media mobile su
   `N_AVG_VALUE_SMOOTHING` campioni), al posto di conto alla rovescia + finestra di campionamento.
 - **Nessun soffio → nessuna pubblicazione**: la misura fallisce per timeout.

@@ -57,8 +57,9 @@ eventualmente REST). Solo il BE accede al DB.
 2. A1 pubblica l'UID della card su MQTT.
 3. **BE** riceve l'UID, cerca l'utente associato (login).
    - card non registrata → nessuna misura, BE notifica il FE (es. "card sconosciuta").
-   - sensore non pronto (A2 dichiarato offline, o presenza con `ready: false`) → nessuna misura,
-     feedback `ERROR` `sensor_not_ready` ad A1 e `measure_failed` (`sensor_not_ready`) al FE.
+   - sensore non pronto (A2 dichiarato offline, o presenza con `ready: false`, cioè sistema in
+     `WARMUP`) → nessuna misura, feedback `ERROR` `sensor_not_ready` ad A1 e `measure_failed`
+     (`sensor_not_ready`) al FE.
      Se il BE non ha mai ricevuto la presenza di A2 (firmware che non la pubblica) la misura parte.
 4. BE passa a `MEASURING`: status `BUSY` ad A1, status `MEASURING` ad A2,
    feedback `OK` (con nome) ad A1. Poi pubblica il comando di misura con `user_id`, nome e
@@ -81,7 +82,7 @@ eventualmente REST). Solo il BE accede al DB.
 
 1. Il FE chiama `POST /api/signup` con nome e cognome e legge la risposta come
    stream SSE (`fetch` + `ReadableStream`, non `EventSource`, che supporta solo GET).
-2. Il BE verifica di essere `IDLE`. Se non lo è risponde subito `409 Conflict`
+2. Il BE verifica di essere a riposo (`IDLE` o `WARMUP`: il riscaldamento del sensore non blocca le registrazioni). Se non lo è risponde subito `409 Conflict`
    (risposta JSON normale, senza stream).
    Altrimenti crea una richiesta di signup pendente (`request_id`, scadenza),
    risponde `200` con `Content-Type: text/event-stream` e manda subito l'evento
@@ -124,11 +125,17 @@ Il dettaglio di ogni scheda (eventi, casi limite, display) è in
 
 | Stato | Significato | Transizioni |
 |-------|-------------|-------------|
-| `IDLE` | Pronto: uno scan su `nfc/scan` avvia una misura | → `SIGNUP` (POST signup), → `MEASURING` (login ok) |
-| `SIGNUP` | In attesa dello scan di una card da registrare | → `IDLE` (card registrata, errore, timeout o annullamento) |
-| `MEASURING` | Misura in corso su A2 per un utente | → `IDLE` (risultato ricevuto o timeout misura, `partybox.measurement.timeout`, 30 s) |
+| `IDLE` | Pronto: uno scan su `nfc/scan` avvia una misura | → `SIGNUP` (POST signup), → `MEASURING` (login ok), → `WARMUP` (A2 dichiara `ready: false`) |
+| `WARMUP` | Riscaldamento: A2 è online ma il sensore si sta ancora scaldando. Si accettano **solo nuove registrazioni**; un login riceve `ERROR` `sensor_not_ready` | → `SIGNUP` (POST signup), → `IDLE` (A2 dichiara `ready: true` o va offline) |
+| `SIGNUP` | In attesa dello scan di una card da registrare | → `IDLE` o `WARMUP` (card registrata, errore, timeout o annullamento) |
+| `MEASURING` | Misura in corso su A2 per un utente | → `IDLE` o `WARMUP` (risultato ricevuto o timeout misura, `partybox.measurement.timeout`, 30 s) |
 
-Uno scan su `nfc/scan` ricevuto mentre il BE non è `IDLE` viene ignorato, e il
+`IDLE` e `WARMUP` sono gli stati **a riposo** (nessuna operazione in corso). Alla fine di un signup o
+di una misura il BE torna a `WARMUP` se A2 è ancora in riscaldamento, altrimenti a `IDLE`; un cambio
+della presenza di A2 durante un'operazione conta solo alla fine. A2 offline (o mai sentito) non è
+`WARMUP`: il sistema resta `IDLE` (con A2 offline i login sono comunque rifiutati, 3.1).
+
+Uno scan su `nfc/scan` ricevuto mentre il BE è in `SIGNUP` o `MEASURING` viene ignorato, e il
 BE manda un feedback `BUSY` ad A1.
 
 ### 4.2 Status per dispositivo (dal BE, retained)
@@ -136,6 +143,7 @@ BE manda un feedback `BUSY` ad A1.
 | Stato del BE | `nfc/status` (A1) | `sensor/status` (A2) |
 |--------------|-------------------|----------------------|
 | `IDLE` | `IDLE` | `IDLE` |
+| `WARMUP` | `IDLE` (A1 non distingue il riscaldamento: un login riceve `ERROR` `sensor_not_ready`) | `IDLE` (A2 è già nel suo stato locale `WARMUP`, 4.4) |
 | `SIGNUP` | `SIGNUP` (`request_id`, `expires_in_s`, `name` di chi si registra) | `IDLE` |
 | `MEASURING` | `BUSY` (`user_id`, `name` di chi sta soffiando) | `MEASURING` (`user_id`, `name`) |
 
@@ -245,6 +253,7 @@ Visto da fuori, nelle tre fasi del sistema (a regime, schede connesse):
 | Fase del BE | A1 | A2 |
 |-------------|----|----|
 | `IDLE` | 🟢 verde | 🟢 verde |
+| `WARMUP` | 🟢 verde (un login dà 3 lampi 🔴) | 🟣 viola |
 | `SIGNUP` | 🔵 blu | 🟢 verde |
 | `MEASURING` | 🟡 giallo | 🔵 blu, 🟠 arancione mentre si soffia; alla fine 3 lampi 🟢 (o 🔴) e torna 🟢 |
 
@@ -332,18 +341,18 @@ Tutti i JSON (REST, SSE, MQTT, WS) sono in `snake_case`. Gli errori REST sono
 
 | Metodo | Path | Body | Risposte |
 |--------|------|------|----------|
-| `POST` | `/api/signup` | `{"first_name": "Mario", "last_name": "Rossi"}` | `200` stream SSE (vedi 5c) · `409` BE non `IDLE` · `400` dati non validi |
+| `POST` | `/api/signup` | `{"first_name": "Mario", "last_name": "Rossi"}` | `200` stream SSE (vedi 5c) · `409` signup o misura in corso · `400` dati non validi |
 | `POST` | `/api/signup/{request_id}/cancel` | — | `204` sempre, anche se il signup era già concluso (idempotente) · `400` `request_id` non UUID |
 | `GET` | `/api/leaderboard` | — | `200` stesso formato del messaggio WS `leaderboard` |
-| `GET` | `/api/status` | — | `200` `{"state": "IDLE" \| "SIGNUP" \| "MEASURING", "user_id"?, "expires_at"?}` |
+| `GET` | `/api/status` | — | `200` `{"state": "IDLE" \| "WARMUP" \| "SIGNUP" \| "MEASURING", "user_id"?, "expires_at"?}` |
 | `GET` | `/api/devices` | — | `200` stesso formato del messaggio WS `devices` (senza `type`) |
 | `GET` | `/api/users` | — | `200` `[{"user_id", "first_name", "last_name", "card_uid", "registered_at", "measurements_count", "best_mg_l"?, "best_percent"?, "override_mg_l"?, "override_percent"?}]`, più recenti prima (best assenti se nessuna misura, override assenti se non impostato) |
 | `PATCH` | `/api/users/{id}` | `{"first_name", "last_name"}` | `200` utente aggiornato · `400` dati non validi · `404` |
-| `DELETE` | `/api/users/{id}` | — | `204` utente, sue misure e suo override eliminati · `404` · `409` sistema non `IDLE` |
+| `DELETE` | `/api/users/{id}` | — | `204` utente, sue misure e suo override eliminati · `404` · `409` signup o misura in corso |
 | `PUT` | `/api/users/{id}/override` | `{"mg_l": 1.25}` (0–2.06, 2 decimali) | `200` `{"user_id", "mg_l", "percent", "updated_at"}` · `400` valore non valido · `404` |
 | `DELETE` | `/api/users/{id}/override` | — | `204` override tolto (idempotente) · `404` utente inesistente |
-| `DELETE` | `/api/users` | — | `204` **tutti** gli utenti e tutte le misure eliminati · `409` sistema non `IDLE` |
-| `DELETE` | `/api/measurements` | — | `204` **tutte** le misure eliminate (gli utenti restano) · `409` sistema non `IDLE` |
+| `DELETE` | `/api/users` | — | `204` **tutti** gli utenti e tutte le misure eliminati · `409` signup o misura in corso |
+| `DELETE` | `/api/measurements` | — | `204` **tutte** le misure eliminate (gli utenti restano) · `409` signup o misura in corso |
 
 **Override delle misure** (mock del sensore): finché un utente ha un override, ogni sua misura completata
 viene salvata con quel valore al posto di quello letto da A2, anche se A2 ha mandato un valore fuori
@@ -355,7 +364,7 @@ A2 non manda un risultato: senza soffio la misura fallisce per timeout come semp
 Gli endpoint di gestione (`/api/users`, `DELETE /api/measurements`) servono alla dashboard
 dell'operatore. `card_uid` (UID della card NFC, esadecimale maiuscolo) esce dal BE solo verso la
 dashboard: lista utenti, log registrazioni e `user_registered`. Le eliminazioni sono rifiutate con `409` (`system_busy`) durante una misura o un
-signup. Dopo ogni modifica il BE manda via WebSocket la `leaderboard` aggiornata e `data_changed`.
+signup (in `WARMUP` sono permesse). Dopo ogni modifica il BE manda via WebSocket la `leaderboard` aggiornata e `data_changed`.
 | `GET` | `/api/activity?limit=20` | — | `200` `{"registrations": [{"user_id", "first_name", "last_name", "card_uid", "registered_at"}], "measurements": [{"measurement_id", "user_id", "first_name", "last_name", "value_mv", "mg_l", "percent", "measured_at"}]}`, più recenti prima; `limit` 1–100 (default 20) |
 | `GET` | `/api/settings` | — | `200` `{"takeover_enabled": false}` |
 | `PATCH` | `/api/settings` | `{"takeover_enabled": true}` | `200` impostazioni aggiornate (anche via WS `settings` a tutti) · `400` valore mancante |
@@ -405,7 +414,7 @@ campo `type`:
 
 ```json
 {"type": "leaderboard", "generated_at": "...", "entries": [{"rank": 1, "user_id": 42, "first_name": "Mario", "last_name": "Rossi", "last_value_mv": 1234, "last_mg_l": 0.69, "last_percent": 32, "measurements_count": 3, "last_measured_at": "..."}]}
-{"type": "status", "state": "IDLE" | "SIGNUP" | "MEASURING", "user_id": 42, "expires_at": "..."}
+{"type": "status", "state": "IDLE" | "WARMUP" | "SIGNUP" | "MEASURING", "user_id": 42, "expires_at": "..."}
 {"type": "measure_started", "user_id": 42, "first_name": "Mario", "last_name": "Rossi"}
 {"type": "measure_result", "user_id": 42, "first_name": "Mario", "last_name": "Rossi", "value_mv": 1234, "mg_l": 0.69, "percent": 32, "measured_at": "..."}
 {"type": "measure_failed", "user_id": 42, "reason": "timeout" | "invalid_value" | "sensor_not_ready"}
@@ -428,6 +437,9 @@ annuncio sul TV): l'annuncio parte solo se il nuovo primo è chi ha appena fatto
 `takeover_enabled` accende l'annuncio "TOP DESIGNATED DRIVER" sul TV; spento (default all'avvio del BE,
 `partybox.takeover.enabled`), il nuovo primo sale sul tabellone senza annuncio. Anche acceso, l'annuncio
 parte solo se c'era un primo da spodestare: chi entra in una classifica vuota compare e basta.
+
+Lo `status` `WARMUP` (4.1) arriva quando A2 dichiara `ready: false` a sistema fermo: la dashboard mostra
+"Riscaldamento" (si accettano solo nuove registrazioni). Torna `IDLE` quando A2 è pronto.
 
 `devices` arriva a ogni cambio di presenza (4.3); `since` è null finché il BE non ha
 ricevuto nulla da quel dispositivo. `sensor.ready` dice se il sensore ha finito il

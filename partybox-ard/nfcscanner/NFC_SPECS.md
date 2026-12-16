@@ -50,17 +50,14 @@ del lettore (il display è in SPI, 2.3).
   Se si saldano cavi al posto dei pin, devono incrociare le linee dell'antenna a 90°.
 
 Nel firmware il lettore è incapsulato nella libreria di A1 **`lib/NfcReader/`**, che non sa nulla
-di MQTT né di display e restituisce un evento a ogni `update()`:
+di MQTT né di display e restituisce un evento a ogni `update()`; la chiama in ciclo il thread di
+`src/sensors/nfc` (4), e il `loop()` ne prende gli eventi:
 
 ```cpp
-NfcReader::Config cfg{NFC_PIN_IRQ_UNUSED, NFC_PIN_RESET_UNUSED};
-cfg.pollTimeoutMs = NFC_POLL_TIMEOUT_MS;
-cfg.debounceMs    = SCAN_DEBOUNCE_MS;
-cfg.retryMs       = RETRY_DELAY_MS;
-reader.begin(cfg);              // Wire.begin, nfc.begin, getFirmwareVersion, SAMConfig
+nfc::begin();                   // config.h → NfcReader::Config, init del lettore, avvio del thread
 
-switch (reader.update()) {      // a ogni loop()
-  case NfcReader::Event::CARD:  onCard(reader.uid()); break;   // card nuova
+switch (nfc::poll()) {          // a ogni loop(): NONE se il thread non ha messo niente in coda
+  case NfcReader::Event::CARD:  onCard(nfc::uid()); break;   // card nuova
   case NfcReader::Event::READY: /* lettore trovato (anche dopo un errore) */ break;
   case NfcReader::Event::LOST:  /* non risponde: S-NFC-ERR, si riprova */ break;
   case NfcReader::Event::NONE:  break;
@@ -77,9 +74,9 @@ switch (reader.update()) {      // a ogni loop()
 - **Controllo periodico**: senza card, ogni 10 s `getFirmwareVersion()`: se il lettore non risponde
   più (cavo staccato) → `LOST` e nuovi tentativi.
 
-- **Polling**: `readPassiveTargetID` blocca il `loop()` fino a `NFC_POLL_TIMEOUT_MS` (100 ms) quando
-  non c'è nessuna card. Il LED non ne risente (ha il suo thread); MQTT e display sì, quindi il timeout
-  resta breve.
+- **Polling**: `readPassiveTargetID` blocca chi lo chiama fino a `NFC_POLL_TIMEOUT_MS` (100 ms) quando
+  non c'è nessuna card (in pratica ~110 ms a giro). Lo chiama un thread dedicato, non il `loop()`:
+  MQTT, display e seriale non ne risentono (4).
 - **UID**: 4, 7 o 10 byte, formato in 6.3; altre lunghezze sono scartate. Attenzione: Adafruit PN532
   copia **tanti byte quanti ne dichiara la card**, senza limiti, quindi il buffer passato a
   `readPassiveTargetID` deve essere abbondante (`NfcReader` usa 16 byte).
@@ -196,14 +193,14 @@ Si parte da `include/config.example.h` (versionato) e lo si copia in `include/co
 | Topic | `TOPIC_NFC_SCAN`, `TOPIC_NFC_SIGNUP`, `TOPIC_NFC_STATUS`, `TOPIC_NFC_FEEDBACK`, `TOPIC_NFC_ONLINE` (già compilati, PROJECT_SPECS 5) |
 | Tempi | `RETRY_DELAY_MS`, `WIFI_CONNECT_TIMEOUT_MS`, `MQTT_CONNECT_TIMEOUT_MS`, `NFC_POLL_TIMEOUT_MS`, `BLINK_FAST_MS` (lampi di un esito), `BREATH_PERIOD_MS`, `BREATH_MIN_PERCENT`, `DISPLAY_FEEDBACK_MS`, `DISPLAY_RESULT_MS`, `SCAN_DEBOUNCE_MS`, `FEEDBACK_TIMEOUT_MS`, `WATCHDOG_TIMEOUT_MS` |
 | Display | `OLED_DIM_AFTER_MS` (anti burn-in), `OLED_SHIFT_EVERY_MS`, `SCROLL_STEP_MS` (scorrimento dei nomi lunghi), `OLED_FRAME_MS` (animazione di attesa) |
-| Debug | `SERIAL_BAUD`, `DEBUG_DISPLAY`, `FIRMWARE_VERSION` |
+| Debug | `SERIAL_BAUD`, `FIRMWARE_VERSION` |
 | Hardware | `NFC_PIN_IRQ_UNUSED`, `NFC_PIN_RESET_UNUSED` (2.1); `LED_PIN_R`, `LED_PIN_G`, `LED_PIN_B`, `LED_COMMON_ANODE` (2.2); `OLED_PIN_CS`, `OLED_PIN_DC`, `OLED_PIN_RST`, `OLED_SPI_HZ` (2.3) |
 
 ## 4. Struttura del firmware
 
 Come `ethsensor` (CLAUDE.md, "Convenzioni"): niente `delay()` lunghi nel `loop()`, tutto
-non bloccante con `millis()`. Le uniche chiamate bloccanti sono i tentativi di connessione (6.1) e
-il poll del lettore (`NFC_POLL_TIMEOUT_MS`).
+non bloccante con `millis()`. L'unica chiamata bloccante che resta nel `loop()` è il tentativo di
+connessione (6.1); il poll del lettore (`NFC_POLL_TIMEOUT_MS`) blocca solo il suo thread (sotto).
 
 | File | Cosa fa |
 |------|---------|
@@ -213,6 +210,7 @@ il poll del lettore (`NFC_POLL_TIMEOUT_MS`).
 | `../lib/NetLink/` | Libreria condivisa con A2. `WifiLink`: un tentativo di connessione WiFi (bloccante, con timeout), RSSI, IP, MAC. `MqttLink`: Last Will, connessione, iscrizioni, presenza `online: true`, publish, `poll()`, spegnimento ordinato |
 | `../lib/HwWatchdog/` | Libreria condivisa con A2: watchdog hardware di mbed |
 | `src/ui/led` | Stato locale → colore, esiti → `setColor(colore, coloreEsito)` (PROJECT_SPECS 4.5) |
+| `src/sensors/nfc` | Il lettore in un thread dedicato (4.1): chiama `NfcReader::update()` in ciclo e mette gli eventi (con l'UID) in una coda; il `loop()` li svuota con `nfc::poll()`. Con `pause()` il thread smette di leggere (spegnimento ordinato); con `idleMs()` dice da quanto non finisce un giro, per accorgersi se è bloccato |
 | `src/app/` | Macchina a stati (`app.cpp`): stato locale, ultimo status del BE, esiti, attesa dei feedback; decide quando riprovare la connessione, cosa pubblicare, LED e schermata (priorità di 7.1) |
 | `src/main.cpp` | `setup()`, watchdog, comandi da seriale (8), `loop()` → `app::loop()` |
 
@@ -225,9 +223,50 @@ Dati che la macchina a stati tiene in memoria:
 - Ultimo status ricevuto: `state`; per `SIGNUP` `request_id`, `expires_in_s` (con il `millis()`
   di ricezione, per il countdown) e `name`; per `BUSY` `user_id` e `name`.
 - Esito in corso, se c'è: schermata, dati (nome, mg/l…), inizio e durata.
-- Ultimo UID letto; se uno scan è in attesa di feedback e da quando.
-- `S-MEASURING` "appiccicoso" dopo `OK`, ultimo risultato per `S-IDLE`, nome dell'ultimo `SIGNUP`
+- Se uno scan è in attesa di feedback e da quando.
+- `S-MEASURING` "appiccicoso" dopo `OK`, nome dell'ultimo `SIGNUP`
   per `S-CANCELLED`.
+
+### 4.1 Processi: thread e core
+
+Tutto gira sul core **M7** dell'Arduino, in tre `rtos::Thread`, ognuno con un solo compito:
+
+| Thread | Cosa fa | Perché non nel `loop()` |
+|--------|---------|-------------------------|
+| `loop()` (principale) | Seriale, WiFi e MQTT (`updateConnection()`, `mqtt.poll()` e quindi le callback con status e feedback), macchina a stati, `setColor` del LED, display | — |
+| `StatusLed` (`../lib/StatusLed`) | Respiro e lampi del LED | Il LED deve muoversi anche mentre il `loop()` è bloccato in un tentativo di WiFi o di broker (2.2) |
+| `NfcReader` (`src/sensors/nfc`) | `NfcReader::update()` in ciclo, eventi in coda | Ogni poll blocca ~110 ms: nel `loop()` lo teneva fermo l'83% del tempo (≈8 giri/s) e di altrettanto ritardava MQTT, display e seriale; con il thread il `loop()` fa ~140 µs a giro |
+
+Nessuno stato condiviso tra i thread: il thread del LED riceve il colore sotto mutex, quello del
+lettore passa gli eventi (con l'UID copiato) con una `rtos::Mail`. I log di `NfcReader` sono scritti
+con una sola chiamata a `Serial` per riga, per non mischiarsi con quelli del `loop()`.
+
+WiFi e MQTT restano nel `loop()`, di proposito:
+
+- i tentativi di connessione bloccano solo quando manca la rete (5–8 s ogni `RETRY_DELAY_MS`, 6.1),
+  quando comunque non c'è niente da fare se non mostrare la schermata del tentativo;
+- le callback MQTT scrivono lo stato della macchina a stati: in un thread andrebbero sincronizzate
+  (mutex o coda di eventi) e il watchdog dovrebbe controllare anche quel thread, per un guadagno nullo.
+
+Il thread del lettore, invece, esce dal controllo del watchdog (il `loop()` continua a rinfrescarlo
+anche se il thread è fermo): per questo `app::loop()` controlla `nfc::idleMs()` e riavvia la scheda se
+il thread non finisce un giro da `WATCHDOG_TIMEOUT_MS` (6.1). Senza, un thread bloccato (I²C)
+significherebbe card ignorate con `S-IDLE` "PRONTO" sul display. `idleMs()` legge il timbro dell'ultimo
+giro **prima** di `millis()`: nell'ordine inverso il thread può aggiornare il timbro tra le due letture
+e la differenza, unsigned, diventa enorme — un falso blocco, cioè un riavvio, circa una volta al minuto.
+
+**Secondo core (M4)**: non usato, e conviene lasciarlo così.
+
+- Ciò che blocca davvero sono due cose: il poll del lettore (~110 ms a giro), per cui basta un thread, e
+  i tentativi di connessione WiFi e broker (5–8 s), che **non possono** passare al M4: nel core Arduino
+  mbed il WiFi esiste solo sul M7 (e anche USB e QSPI flash).
+- Il M7 resta quasi sempre libero: il `loop()` senza il poll lavora ~140 µs per giro, il thread del LED
+  e quello del lettore dormono quasi sempre. Non c'è lavoro da spostare.
+- Il M4 costerebbe: un firmware separato da compilare e caricare a parte (`portenta_h7_m4`, finisce
+  all'indirizzo `0x08100000` e resta lì anche agli upload successivi del solo M7), l'avvio con
+  `bootM4()` in `setup()`, una libreria per parlarsi (`RPC`, con il proprio sovraccarico) al posto di
+  una coda, nessuna seriale USB (i log passano da `SerialRPC`), e l'hardware (I²C, SPI, pin) condiviso
+  da due core senza protezioni. Lo stesso risultato con molto più filo da torcere.
 
 ## 5. MQTT
 
@@ -263,6 +302,7 @@ torna al colore e alla schermata dello stato corrente (regole in 7.1).
 | Riconnessione dopo una caduta | Come sopra; lo status retained riallinea A1 (anche a metà di un signup o di una misura) | — | — |
 | Spegnimento ordinato: comando seriale `shutdown` | `{"online": false}` retained, poi disconnessione | ⚪ bianco | `S-OFF` |
 | `loop()` bloccato oltre `WATCHDOG_TIMEOUT_MS` | Il watchdog hardware riavvia la scheda (log al riavvio: causa reset) | — | `S-BOOT` |
+| Thread del lettore bloccato oltre `WATCHDOG_TIMEOUT_MS` (es. I²C) | Il `loop()` se ne accorge da `nfc::idleMs()` e riavvia la scheda (4.1): altrimenti le card non si leggerebbero più e lo schermo mostrerebbe comunque PRONTO | — | `S-BOOT` |
 
 **Tentativi di connessione bloccanti**: `WiFi.begin()` del Portenta scansiona le reti e poi aspetta
 fino a `WIFI_CONNECT_TIMEOUT_MS` (8 s); la connessione al broker fino a `MQTT_CONNECT_TIMEOUT_MS` (5 s).
@@ -379,12 +419,12 @@ cognome.
 | Codice | Quando | Contenuto |
 |--------|--------|-----------|
 | `S-BOOT` | Accensione (2 s, poi il primo tentativo di WiFi) | `PARTYBOX NFC` · `FIRMWARE_VERSION` |
-| `S-WIFI` | `WIFI_CONNECTING` | `WiFi…` · SSID · numero di tentativi · MAC, se noto (il modulo WiFi lo dà solo dopo una connessione riuscita: compare dopo una caduta) |
-| `S-MQTT` | `MQTT_CONNECTING` | `Broker…` · `MQTT_BROKER:MQTT_PORT` · IP di A1 |
+| `S-WIFI` | `WIFI_CONNECTING` | `WiFi…` · SSID · numero di tentativi |
+| `S-MQTT` | `MQTT_CONNECTING` | `Broker…` · `MQTT_BROKER` |
 | `S-WAIT` | `WAITING_STATUS` | `Attendo il server` + animazione |
-| `S-IDLE` | Status `IDLE` | `Avvicina la card` · icone di WiFi e broker · ultimo risultato in piccolo (`‹nome› 0.69`) |
-| `S-READING` | Card letta, in attesa del feedback | `Card letta` + animazione · UID se `DEBUG_DISPLAY` |
-| `S-UNKNOWN` | `ERROR card_unknown` | `Card non registrata` · `Registrati in cassa` · UID (per l'operatore) |
+| `S-IDLE` | Status `IDLE` | `Avvicina la card` |
+| `S-READING` | Card letta, in attesa del feedback | `Card letta` + animazione |
+| `S-UNKNOWN` | `ERROR card_unknown` | `Card non registrata` · `Registrati in cassa` (l'UID è nel log seriale e in dashboard) |
 | `S-ALREADY` | `ERROR already_registered` | `Card già registrata` |
 | `S-EXPIRED` | `ERROR expired` | `Tempo scaduto` · `Registrazione annullata` |
 | `S-MEASURE-FAIL` | `ERROR measure_failed` | `‹nome›` · `Misura non riuscita` · `Riprova` |
@@ -392,23 +432,27 @@ cognome.
 | `S-BUSY` | Feedback `BUSY` | `Attendi` · `Misura in corso` · `‹nome›` di chi sta soffiando (dallo status `BUSY`) |
 | `S-NO-REPLY` | Nessun feedback entro `FEEDBACK_TIMEOUT_MS` | `Nessuna risposta` · `dal server` |
 | `S-OFFLINE` | Card avvicinata senza connessione | `Non connesso` · `Card ignorata` |
-| `S-NFC-ERR` | Init del lettore fallita | `Lettore NFC` · `non trovato` |
+| `S-NFC-ERR` | Init del lettore fallita | `Lettore NFC` · `non trovato` (cablaggio e switch nel log seriale) |
 | `S-NOT-READY` | `ERROR sensor_not_ready` | `Sensore in riscaldamento` · `Riprova tra poco` |
 | `S-OFF` | Spegnimento ordinato | `Spento` |
 
-Se `DEBUG_DISPLAY` è attivo, una riga di stato in fondo a ogni schermata: stato locale, RSSI
-del WiFi, ultimo UID.
+Unica riga fissa, in fondo a **ogni** schermata: l'uptime in piccolo (`up 1h 23m`, cambia una volta al minuto, serve a notare i riavvii). Niente altra riga di debug: lo stato si legge dal seriale (`status`), l'UID dal log `[NFC]`.
+Il display non mostra dati che cambiano di continuo, per non ridisegnare lo schermo senza motivo.
 
 ## 8. Seriale
 
 Log a `SERIAL_BAUD`, una riga per evento con prefisso del modulo, come in `ethsensor`:
 `[WIFI]`, `[MQTT]`, `[NFC]`, `[APP]` (cambi di stato: `IDLE -> SIGNUP`), `[UI]`. Ogni messaggio
-MQTT ricevuto o pubblicato va loggato con topic e payload (`[MQTT] <- …`, `[MQTT] -> …`). Mai le
+MQTT pubblicato va loggato con topic e payload (`[MQTT] -> …`), quelli ricevuti con topic e dimensione
+(`[MQTT] <- … (N B)`; status e feedback li riassume `[APP] Status …` / `[APP] Feedback …`). Mai le
 credenziali WiFi.
 
-Comandi (una parola per riga, invio): `status` (stato, schermata, NFC, WiFi con IP e RSSI, MAC,
-colore del LED e giri del suo thread (devono aumentare: se sono fermi, il LED è congelato), broker,
-ultimo UID) · `shutdown` (spegnimento ordinato, 6.1) · `restart` (riavvio software) · `help`.
+Comandi (una parola per riga, invio): `status` (stato, schermata, NFC con i giri del thread del
+lettore, WiFi con IP e RSSI, MAC, giri del thread del LED, broker, ultimo UID, uptime): le
+informazioni tolte dal display si chiedono qui, a costo zero finché nessuno le chiede) ·
+`shutdown` (spegnimento ordinato, 6.1) · `restart` (riavvio software) · `help`. I giri dei due thread
+devono aumentare tra un comando e l'altro: se sono fermi, il thread è congelato (per il lettore, da
+`shutdown` in poi è normale: è in pausa).
 
 ## 9. Prove
 
@@ -429,6 +473,7 @@ Checklist:
 - [ ] Broker fermato (`docker compose stop mosquitto`): `S-MQTT`; la dashboard mostra A1 offline (Last Will).
 - [ ] Card tenuta appoggiata: un solo scan.
 - [ ] Nome lungo e con accenti: leggibile.
+- [ ] `status` due volte: i giri del thread del LED e di quello del lettore aumentano entrambi.
 - [ ] 30 minuti acceso senza eventi: nessun blocco; dopo 5 min il display si abbassa e si sposta.
 - [ ] Watchdog: un `while (true) {}` di prova nel `loop()` provoca il riavvio.
 
@@ -439,7 +484,7 @@ Le proposte iniziali, tutte confermate:
 - `rank` nel feedback `MEASURED`, mostrato in `S-RESULT`.
 - Timeout del feedback (`FEEDBACK_TIMEOUT_MS`, `S-NO-REPLY`).
 - Il BE ripubblica lo status `SIGNUP` ogni 5 s con i secondi rimasti.
-- Schermate di debug: boot con versione e MAC, IP e broker, UID letto, riga di stato con `DEBUG_DISPLAY`.
+- Schermate di debug: boot con versione, broker, tentativi WiFi. (Tolti in seguito: riga di debug, MAC, IP, UID e ultimo risultato sul display.)
 - `S-OFFLINE` per una card avvicinata senza connessione.
 - Nomi lunghi che scorrono; anti burn-in dell'OLED.
 - Spegnimento ordinato con il comando seriale `shutdown`.

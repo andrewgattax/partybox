@@ -113,6 +113,40 @@ class MeasurementServiceTests {
         }
 
         @Test
+        void warmupRefusesLoginAsSensorNotReady() {
+            when(stateService.current()).thenReturn(SystemState.warmup());
+            when(userService.findByCard("04A1B2C3")).thenReturn(Optional.of(MARIO));
+
+            service.onCardScanned("04A1B2C3");
+
+            assertThat(events).containsExactly(
+                    new MeasurementFailedEvent(null, MARIO, MeasurementFailedEvent.Reason.SENSOR_NOT_READY));
+            verify(stateService, never()).beginMeasurement(anyLong(), anyString());
+        }
+
+        @Test
+        void warmupStillReportsUnknownCards() {
+            when(stateService.current()).thenReturn(SystemState.warmup());
+            when(userService.findByCard("04A1B2C3")).thenReturn(Optional.empty());
+
+            service.onCardScanned("04A1B2C3");
+
+            assertThat(events).containsExactly(new UnknownCardScannedEvent("04A1B2C3"));
+        }
+
+        @Test
+        void warmupStartingDuringBeginIsSensorNotReady() {
+            when(stateService.current()).thenReturn(SystemState.idle(), SystemState.warmup());
+            when(userService.findByCard("04A1B2C3")).thenReturn(Optional.of(MARIO));
+            when(stateService.beginMeasurement(42, "Mario Rossi")).thenThrow(new SystemBusyException("riscaldamento"));
+
+            service.onCardScanned("04A1B2C3");
+
+            assertThat(events).containsExactly(
+                    new MeasurementFailedEvent(null, MARIO, MeasurementFailedEvent.Reason.SENSOR_NOT_READY));
+        }
+
+        @Test
         void busySystemRejectsScanWithoutLookingUpTheCard() {
             when(stateService.current()).thenReturn(MEASURING_MARIO);
 

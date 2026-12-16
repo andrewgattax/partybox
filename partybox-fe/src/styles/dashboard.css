@@ -27,6 +27,7 @@
   --blue: #5ad1ff;
   --yellow: #ffd24a;
   --red: #ff4d6d;
+  --violet: #b98cff;
   --skew: -12deg;
 
   min-height: 100vh;
@@ -345,6 +346,7 @@
   transition: background 0.3s;
 }
 .sysstate--idle { --state: var(--green); }
+.sysstate--warmup { --state: var(--violet); }
 .sysstate--signup { --state: var(--blue); }
 .sysstate--measuring { --state: var(--yellow); }
 .sysstate--unknown { --state: var(--red); }
@@ -370,6 +372,7 @@
   background: var(--state);
   box-shadow: 0 0 0 6px color-mix(in srgb, var(--state) 22%, transparent), 0 0 26px var(--state);
 }
+.sysstate--warmup .sysstate__led,
 .sysstate--signup .sysstate__led {
   animation: led-breathe 2s ease-in-out infinite;
 }
@@ -485,7 +488,7 @@
 .led--blue { background: var(--blue); box-shadow: 0 0 10px var(--blue); }
 .led--yellow { background: var(--yellow); box-shadow: 0 0 10px var(--yellow); }
 .led--red { background: var(--red); box-shadow: 0 0 10px var(--red); }
-.led--purple { background: #b98cff; box-shadow: 0 0 10px #b98cff; }
+.led--purple { background: var(--violet); box-shadow: 0 0 10px var(--violet); }
 /* Il LED vero respira sempre tra il 100% e il 60% (PROJECT_SPECS §4.5) */
 .led:not(.led--off) { animation: led-breathe 2s ease-in-out infinite; }
 

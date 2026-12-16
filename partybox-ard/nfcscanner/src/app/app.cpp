@@ -1,7 +1,6 @@
 #include "app.h"
 
 #include <ArduinoJson.h>
-#include <NfcReader.h>
 #include <OledDisplay.h>
 
 #include "config.h"
@@ -9,6 +8,7 @@
 #include <MqttLink.h>
 #include <WifiLink.h>
 
+#include "sensors/nfc.h"
 #include "ui/led.h"
 
 namespace app {
@@ -16,9 +16,7 @@ namespace app {
 namespace {
 
 constexpr unsigned long BOOT_SCREEN_MS = 2000;   // S-BOOT prima del primo tentativo di WiFi
-constexpr unsigned long DEBUG_LINE_MS = 1000;    // aggiornamento della riga di debug (RSSI)
 
-NfcReader reader;
 OledDisplay display;
 WifiLink wifi;
 MqttLink mqtt;
@@ -62,17 +60,14 @@ Outcome outcome;
 // ---- Scan in attesa di feedback (NFC_SPECS §6.5) ----
 bool awaiting = false;
 unsigned long awaitingSince = 0;
-String lastUid;
 
 // ---- Dati per le schermate ----
 bool stickyMeasuring = false;  // dopo OK: S-MEASURING finché arriva MEASURED, ERROR o status IDLE
 String measuringName;
 String signupName;             // dall'ultimo status SIGNUP, per S-CANCELLED
-String lastResult;             // "Mario Rossi 0.69" per S-IDLE
 bool nfcOk = false;
-String mac;                    // il modulo WiFi lo dà solo dopo una connessione riuscita (prima: FF:FF:…)
 bool signupZeroLogged = false;
-unsigned long lastDebugLine = 0;
+String lastUid;                // solo per `status` da seriale
 
 // ---- Esiti ----
 
@@ -165,13 +160,11 @@ ScreenData currentScreen() {
     case LocalState::WIFI_CONNECTING:
       d.screen = Screen::WIFI;
       d.text = WIFI_SSID;
-      d.text2 = mac;
       d.number = wifiAttempts;
       return d;
     case LocalState::MQTT_CONNECTING:
       d.screen = Screen::MQTT;
-      d.text = String(MQTT_BROKER) + ":" + MQTT_PORT;
-      d.text2 = wifi.ip();
+      d.text = MQTT_BROKER;
       return d;
     case LocalState::WAITING_STATUS:
       d.screen = Screen::WAIT;
@@ -186,7 +179,6 @@ ScreenData currentScreen() {
   // card letta, in attesa del feedback
   if (awaiting && (local == LocalState::IDLE || local == LocalState::SIGNUP)) {
     d.screen = Screen::READING;
-    if (DEBUG_DISPLAY) d.text = lastUid;
     return d;
   }
 
@@ -208,19 +200,12 @@ ScreenData currentScreen() {
     return d;
   }
   d.screen = Screen::IDLE;
-  d.text = lastResult;
   return d;
 }
 
 void render() {
   display.show(currentScreen());
-  if (DEBUG_DISPLAY && millis() - lastDebugLine >= DEBUG_LINE_MS) {
-    lastDebugLine = millis();
-    String line = localStateName(local);
-    if (wifi.connected()) line += " " + String(wifi.rssi()) + "dBm";
-    if (lastUid.length()) line += " " + lastUid;
-    display.setDebugLine(line);
-  }
+  display.setUptimeMin(millis() / 60000);  // in fondo a ogni schermata: si ridisegna una volta al minuto
 }
 
 // Aggiorna LED e display subito: prima di una chiamata bloccante, che altrimenti li congelerebbe.
@@ -246,13 +231,6 @@ void updateConnection() {
     hw_watchdog::kick();
     lastWifiAttempt = millis();
     if (ok) wifiAttempts = 0;
-    if (mac.length() == 0 || mac.startsWith("FF:FF")) {
-      mac = wifi.mac();
-      if (!mac.startsWith("FF:FF")) {
-        Serial.print("[WIFI] MAC ");
-        Serial.println(mac);
-      }
-    }
     mqttTried = false;  // con il WiFi nuovo si prova subito il broker
     return;
   }
@@ -375,6 +353,8 @@ void onStatus(const String& payload) {
       clearOutcome();
       break;
   }
+  Serial.print("[APP] Status ");
+  Serial.println(state);
   status = next;
 }
 
@@ -388,6 +368,13 @@ void onFeedback(const String& payload) {
   }
   const char* result = doc["result"] | "";
   const String name = doc["name"] | "";
+  Serial.print("[APP] Feedback ");
+  Serial.print(result);
+  if (strcmp(result, "ERROR") == 0) {
+    Serial.print(' ');
+    Serial.print(doc["reason"] | "error");
+  }
+  Serial.println();
   awaiting = false;  // un feedback chiude l'attesa dello scan
   display.wake();
 
@@ -408,13 +395,12 @@ void onFeedback(const String& payload) {
     d.mgL = doc["mg_l"] | 0.0f;
     d.number = doc["rank"] | 0;
     setOutcome(d, DISPLAY_RESULT_MS);
-    lastResult = name + " " + String(d.mgL, 2);
     stickyMeasuring = false;
     ui_led::showOutcome(local, LedColor::GREEN);
   } else if (strcmp(result, "ERROR") == 0) {
     const char* reason = doc["reason"] | "error";
     if (strcmp(reason, "card_unknown") == 0) {
-      setOutcome(Screen::UNKNOWN, DISPLAY_FEEDBACK_MS, "", lastUid);
+      setOutcome(Screen::UNKNOWN);
     } else if (strcmp(reason, "already_registered") == 0) {
       setOutcome(Screen::ALREADY);
     } else if (strcmp(reason, "expired") == 0) {
@@ -487,12 +473,7 @@ void begin() {
   render();
   display.update();
 
-  NfcReader::Config ncfg{NFC_PIN_IRQ_UNUSED, NFC_PIN_RESET_UNUSED};
-  ncfg.pollTimeoutMs = NFC_POLL_TIMEOUT_MS;
-  ncfg.debounceMs = SCAN_DEBOUNCE_MS;
-  ncfg.retryMs = RETRY_DELAY_MS;
-  reader.begin(ncfg);
-  nfcOk = reader.ready();
+  nfcOk = nfc::begin();  // il lettore polla nel suo thread, il loop() ne prende gli eventi
 
   wifi.begin({WIFI_SSID, WIFI_PASSWORD, WIFI_CONNECT_TIMEOUT_MS});
 
@@ -515,7 +496,15 @@ void loop() {
     return;
   }
 
-  switch (reader.update()) {
+  // Come il loop() col watchdog: se il thread del lettore non finisce un giro da WATCHDOG_TIMEOUT_MS
+  // è bloccato (es. I2C): le card non si leggerebbero più e il display mostrerebbe comunque PRONTO.
+  if (nfc::idleMs() >= WATCHDOG_TIMEOUT_MS) {
+    Serial.println("[NFC] Thread del lettore bloccato: riavvio");
+    delay(100);
+    NVIC_SystemReset();
+  }
+
+  switch (nfc::poll()) {
     case NfcReader::Event::READY:
       nfcOk = true;
       break;
@@ -523,7 +512,7 @@ void loop() {
       nfcOk = false;
       break;
     case NfcReader::Event::CARD:
-      onCard(reader.uid());
+      onCard(nfc::uid());
       break;
     case NfcReader::Event::NONE:
       break;
@@ -540,6 +529,7 @@ void shutdown() {
   if (off) return;
   Serial.println("[APP] Spegnimento ordinato");
   off = true;
+  nfc::pause();
   ui_led::showOff();
   mqtt.shutdown();
   render();
@@ -561,6 +551,9 @@ void printStatus() {
   Serial.print(screenCode(display.current().screen));
   Serial.print(" · NFC ");
   Serial.print(nfcOk ? "ok" : "non trovato");
+  Serial.print(" (thread: ");
+  Serial.print(nfc::frames());
+  Serial.print(" giri)");
   Serial.print(" · WiFi ");
   if (wifi.connected()) {
     Serial.print(wifi.ip());
@@ -570,22 +563,27 @@ void printStatus() {
   } else {
     Serial.print("no");
   }
-  if (mac.length() && !mac.startsWith("FF:FF")) {
+  const String mac = wifi.mac();
+  if (!mac.startsWith("FF:FF")) {  // il modulo lo dà solo dopo una connessione riuscita
     Serial.print(" · MAC ");
     Serial.print(mac);
   }
-  Serial.print(" · LED ");
-  Serial.print(ledColorName(ui_led::currentColor()));
-  Serial.print(" (thread: ");
+  Serial.print(" · LED (thread: ");
   Serial.print(ui_led::frames());
-  Serial.print(" giri)");
-  Serial.print(" · broker ");
+  Serial.print(" giri) · broker ");
   Serial.print(mqtt.connected() ? "ok" : "no");
   if (lastUid.length()) {
     Serial.print(" · ultimo UID ");
     Serial.print(lastUid);
   }
-  Serial.println();
+  Serial.print(" · uptime ");
+  const unsigned long s = millis() / 1000;
+  Serial.print(s / 3600);
+  Serial.print("h ");
+  Serial.print(s / 60 % 60);
+  Serial.print("m ");
+  Serial.print(s % 60);
+  Serial.println("s");
 }
 
 }  // namespace app

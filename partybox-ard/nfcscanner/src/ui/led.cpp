@@ -39,10 +39,6 @@ void showOutcome(LocalState state, LedColor color) {
   led.setColor(colorOf(state), color);
 }
 
-LedColor currentColor() {
-  return led.color();
-}
-
 uint32_t frames() {
   return led.frames();
 }

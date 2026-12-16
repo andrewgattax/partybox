@@ -119,6 +119,16 @@ class AdminServiceTests {
     }
 
     @Test
+    void deletionsAreAllowedDuringWarmup() {
+        when(stateService.current()).thenReturn(SystemState.warmup());
+
+        service.deleteAllMeasurements();
+
+        verify(measurements).deleteAllInBatch();
+        assertThat(events).containsExactly(new DataChangedEvent(Scope.MEASUREMENTS));
+    }
+
+    @Test
     void deletionsAreRefusedWhileBusy() {
         when(stateService.current()).thenReturn(SystemState.measuring(UUID.randomUUID(), 1, "Mario Rossi", NOW));
 

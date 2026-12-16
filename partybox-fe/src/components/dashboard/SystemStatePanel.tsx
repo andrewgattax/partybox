@@ -3,7 +3,8 @@ import type { ConnectionState, Measuring, SystemStatus } from '../../hooks/useLi
 
 /**
  * Stato globale del sistema in un pannello grande, colorato come il LED del lettore:
- * verde pronto, blu registrazione, giallo misura in corso, grigio se non connessi.
+ * verde pronto, viola riscaldamento del sensore, blu registrazione, giallo misura in corso,
+ * rosso se non connessi.
  */
 export function SystemStatePanel(props: { status: SystemStatus | null; measuring: Measuring | null; connection: ConnectionState }) {
   const { status, measuring } = props
@@ -25,7 +26,13 @@ export function SystemStatePanel(props: { status: SystemStatus | null; measuring
               title: 'Misura in corso',
               detail: `${measuring?.name ?? `Utente #${status.user_id}`} sta soffiando${elapsed != null ? ` · ${elapsed}s` : ''}`,
             }
-          : { tone: 'idle', title: 'Pronto', detail: 'Il lettore accetta login e nuove registrazioni' }
+          : status.state === 'WARMUP'
+            ? {
+                tone: 'warmup',
+                title: 'Riscaldamento',
+                detail: 'Il sensore si sta scaldando: il sistema accetta solo nuove registrazioni',
+              }
+            : { tone: 'idle', title: 'Pronto', detail: 'Il lettore accetta login e nuove registrazioni' }
 
   return (
     <section className={`card sysstate sysstate--${view.tone}`} aria-live="polite" aria-labelledby="sysstate-title">

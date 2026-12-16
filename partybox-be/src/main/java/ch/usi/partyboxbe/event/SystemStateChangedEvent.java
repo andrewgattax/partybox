@@ -19,7 +19,9 @@ public record SystemStateChangedEvent(SystemState previous, SystemState current,
         /** Annullata dal client (es. stream SSE chiuso). */
         CANCELLED,
         /** Scaduto il timeout. */
-        EXPIRED
+        EXPIRED,
+        /** Il sensore è entrato o uscito dal riscaldamento: solo {@code IDLE ↔ WARMUP}. */
+        SENSOR
     }
 
     /** {@code true} se è la scadenza di un'operazione nella fase indicata. */

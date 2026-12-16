@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import ch.usi.partyboxbe.dto.UserDto;
 import ch.usi.partyboxbe.model.Device;
+import ch.usi.partyboxbe.model.Phase;
 import ch.usi.partyboxbe.model.SystemState;
 import ch.usi.partyboxbe.mqtt.MqttProperties;
 import ch.usi.partyboxbe.service.DevicePresenceService;
@@ -79,7 +80,7 @@ class MeasurementFlowIntegrationTests {
     @AfterEach
     void tearDown() throws Exception {
         SystemState state = stateService.current();
-        if (!state.isIdle()) {
+        if (!state.isResting()) {
             stateService.cancel(state.requestId());
         }
         a2.publish(props.topics().sensorOnline(),
@@ -140,12 +141,18 @@ class MeasurementFlowIntegrationTests {
     @Test
     void sensorWarmingUpRefusesLogin() throws Exception {
         setSensorPresence("{\"online\": true, \"ready\": false}");
+        awaitPhase(Phase.WARMUP);
 
         scan(cardOf(mario));
 
         assertThat(feedback.poll(5, TimeUnit.SECONDS)).isEqualTo("{\"result\":\"ERROR\",\"reason\":\"sensor_not_ready\"}");
         assertThat(measureRequests.poll(500, TimeUnit.MILLISECONDS)).isNull();
-        assertThat(stateService.current().isIdle()).isTrue();
+        assertThat(stateService.current().phase()).isEqualTo(Phase.WARMUP);
+        // per gli Arduino WARMUP è IDLE: A1 non cambia
+        assertThat(nfcStatus).allMatch(m -> m.contains("\"IDLE\""));
+
+        setSensorPresence("{\"online\": true, \"ready\": true}");
+        awaitPhase(Phase.IDLE);
     }
 
     @Test
@@ -204,6 +211,13 @@ class MeasurementFlowIntegrationTests {
             Thread.sleep(50);
         }
         throw new AssertionError("Il BE non ha ricevuto la presenza di A2: " + payload);
+    }
+
+    private void awaitPhase(Phase phase) throws Exception {
+        for (int i = 0; i < 50 && stateService.current().phase() != phase; i++) {
+            Thread.sleep(50);
+        }
+        assertThat(stateService.current().phase()).isEqualTo(phase);
     }
 
     private void awaitIdle() throws Exception {

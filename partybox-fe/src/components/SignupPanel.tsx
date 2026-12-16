@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import type { Phase } from '../api/types'
+import { isResting, type Phase } from '../api/types'
 import { useCountdown } from '../hooks/useCountdown'
 import { useSignup, type SignupState } from '../hooks/useSignup'
 
@@ -100,7 +100,7 @@ function Banner({ state, systemState }: { state: SignupState; systemState: Phase
   switch (state.phase) {
     case 'busy':
       // il sistema è tornato libero: l'avviso non serve più
-      if (systemState === 'IDLE') return null
+      if (isResting(systemState)) return null
       return (
         <p className="banner banner--warn" role="alert">
           <strong>Sistema occupato.</strong> {state.detail ?? 'Riprova tra qualche secondo.'}
@@ -133,7 +133,7 @@ function Banner({ state, systemState }: { state: SignupState; systemState: Phase
         </p>
       )
     default:
-      if (systemState && systemState !== 'IDLE') {
+      if (systemState && !isResting(systemState)) {
         return (
           <p className="banner banner--info">
             {systemState === 'MEASURING' ? 'Misura in corso: attendi che finisca.' : 'Un\'altra registrazione è in corso.'}

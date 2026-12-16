@@ -57,7 +57,7 @@ public class MeasurementService {
         CardUid uid = CardUid.of(rawUid);
 
         SystemState state = stateService.current();
-        if (!state.isIdle()) {
+        if (!state.isResting()) {
             reject(uid, state.phase());
             return;
         }
@@ -70,9 +70,9 @@ public class MeasurementService {
         }
 
         UserDto u = user.get();
-        if (presenceService.sensorNotReady()) {
-            log.info("[MEASURE] Non avviata per {} (utente {}): sensore offline o in riscaldamento", u.fullName(), u.id());
-            events.publishEvent(new MeasurementFailedEvent(null, u, MeasurementFailedEvent.Reason.SENSOR_NOT_READY));
+        // WARMUP oppure A2 offline: in entrambi i casi niente misura
+        if (state.phase() == Phase.WARMUP || presenceService.sensorNotReady()) {
+            sensorNotReady(u);
             return;
         }
 
@@ -80,8 +80,13 @@ public class MeasurementService {
         try {
             measuring = stateService.beginMeasurement(u.id(), u.fullName());
         } catch (SystemBusyException e) {
-            // un altro scan o un signup è partito tra il controllo e l'avvio
-            reject(uid, stateService.current().phase());
+            // tra il controllo e l'avvio è partito un altro scan o un signup, o il sensore è tornato in riscaldamento
+            SystemState now = stateService.current();
+            if (now.phase() == Phase.WARMUP) {
+                sensorNotReady(u);
+            } else {
+                reject(uid, now.phase());
+            }
             return;
         }
         log.info("[MEASURE] Misura avviata per {} (utente {}, richiesta {})",
@@ -151,6 +156,11 @@ public class MeasurementService {
                 user.fullName(), user.id(), expired.requestId());
         events.publishEvent(new MeasurementFailedEvent(
                 expired.requestId(), user, MeasurementFailedEvent.Reason.TIMEOUT));
+    }
+
+    private void sensorNotReady(UserDto u) {
+        log.info("[MEASURE] Non avviata per {} (utente {}): sensore offline o in riscaldamento", u.fullName(), u.id());
+        events.publishEvent(new MeasurementFailedEvent(null, u, MeasurementFailedEvent.Reason.SENSOR_NOT_READY));
     }
 
     private void reject(CardUid uid, Phase phase) {

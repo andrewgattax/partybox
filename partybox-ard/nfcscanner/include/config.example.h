@@ -32,7 +32,7 @@ constexpr const char* TOPIC_NFC_ONLINE   = "alcolbox/nfc/online";    // pubblica
 constexpr unsigned long RETRY_DELAY_MS      = 5000;  // tra due tentativi di WiFi, broker, lettore
 constexpr unsigned long WIFI_CONNECT_TIMEOUT_MS = 8000;  // un tentativo di WiFi (blocca il loop: + scansione reti)
 constexpr unsigned long MQTT_CONNECT_TIMEOUT_MS = 5000;  // un tentativo di connessione al broker (blocca il loop)
-constexpr unsigned long NFC_POLL_TIMEOUT_MS = 100;   // attesa massima di una card a ogni poll del PN532 (blocca il loop)
+constexpr unsigned long NFC_POLL_TIMEOUT_MS = 100;   // attesa massima di una card a ogni poll del PN532 (blocca solo il thread del lettore)
 constexpr unsigned long BLINK_FAST_MS       = 125;   // mezzo periodo dei 3 lampi di un esito (StatusLed)
 constexpr unsigned long BREATH_PERIOD_MS    = 2000;  // periodo del respiro del LED (massimo → minimo → massimo)
 constexpr uint8_t       BREATH_MIN_PERCENT  = 60;    // minimo del respiro, in % della luminosità del colore
@@ -50,7 +50,6 @@ constexpr unsigned long OLED_FRAME_MS       = 250;              // animazione di
 
 // ---- Debug ----
 constexpr unsigned long SERIAL_BAUD   = 115200;
-constexpr bool          DEBUG_DISPLAY = true;  // riga di debug sul display (stato, RSSI, ultimo UID)
 constexpr const char*   FIRMWARE_VERSION = "0.1.0";  // mostrata in S-BOOT
 
 // ---- Hardware (NFC_SPECS.md §2) ----
