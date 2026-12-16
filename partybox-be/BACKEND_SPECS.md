@@ -25,6 +25,7 @@ alla volta. Ogni capitolo è autonomo, compila, ha i suoi test e lascia il backe
 | 10 | Dashboard: presenza Arduino, storico, eventi per i log | ✅ fatto |
 | 11 | Gestione utenti e reset dalla dashboard | ✅ fatto |
 | 12 | Impostazioni della serata (annuncio TV) | ✅ fatto |
+| 13 | Override delle misure per utente (mock del sensore) | ✅ fatto |
 
 ---
 
@@ -668,6 +669,26 @@ festa (PROJECT_SPECS §5b, §5d). TV e dashboard sono su macchine diverse: lo st
 
 **Test**: `SettingsServiceTests`, `SettingsControllerTests`, JSON in `WsMessageTests`, listener, snapshot in
 `WebSocketIntegrationTests`.
+
+## Capitolo 13 — Override delle misure ✅
+
+Dalla dashboard si impone a un utente il valore delle sue prossime misure, a prescindere da A2
+(PROJECT_SPECS §5b, §6).
+
+- **Tabella** `measurement_overrides` (entity `MeasurementOverride`, `@MapsId` su `User`: chiave = `user_id`,
+  quindi al massimo un override per utente). Il valore è in mV come `measurements.value_mv`; l'API parla in
+  mg/l e converte con `AlcoholScale.millivolts` (inverso esatto di `mgPerLiter` con 2 decimali).
+- **`AdminService`**: `setOverride` (crea o aggiorna), `clearOverride` (idempotente), `listUsers` aggiunge
+  `override_mg_l`/`override_percent`. Pubblicano `DataChangedEvent(USERS)`. Permessi anche durante una misura.
+  `deleteUser` e `deleteAllUsers` eliminano anche gli override; `deleteAllMeasurements` no.
+- **`UsersController`**: `PUT /api/users/{id}/override` (`OverrideRequest`: `mg_l` 0–2.06, 2 decimali →
+  `OverrideDto`), `DELETE /api/users/{id}/override`. CORS esteso a `PUT`.
+- **`MeasurementService.onMeasureResult`**: dopo i controlli su richiesta e utente, se c'è un override salva
+  quel valore (anche se A2 ha mandato un valore fuori scala) e logga quello reale. Eventi, WS e feedback ad
+  A1/A2 partono dal valore salvato.
+
+**Test**: `AdminServiceTests`, `AdminControllerTests`, `MeasurementServiceTests` (override anche su valore non
+valido), `AlcoholScaleTests` (inverso), `RepositoryTests`, `CorsTests`.
 
 ---
 

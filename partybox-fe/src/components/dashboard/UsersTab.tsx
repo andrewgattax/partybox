@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { deleteAllMeasurements, deleteAllUsers, deleteUser, errorMessage, listUsers, updateUser } from '../../api/admin'
+import {
+  clearOverride,
+  deleteAllMeasurements,
+  deleteAllUsers,
+  deleteUser,
+  errorMessage,
+  listUsers,
+  setOverride,
+  updateUser,
+} from '../../api/admin'
 import type { UserSummary } from '../../api/types'
 import { mgL } from '../../format'
 import type { LiveFeed } from '../../hooks/useLiveFeed'
@@ -10,7 +19,7 @@ type Notice = { tone: 'ok' | 'error'; text: string } | null
 
 const MAX_LEN = 100
 
-/** Tab Utenti: elenco, modifica ed eliminazione, reset di misure e registrazioni. */
+/** Tab Utenti: elenco, modifica ed eliminazione, override delle misure, reset di misure e registrazioni. */
 export function UsersTab({ feed }: { feed: LiveFeed }) {
   const [users, setUsers] = useState<UserSummary[] | null>(null)
   const [query, setQuery] = useState('')
@@ -125,6 +134,7 @@ export function UsersTab({ feed }: { feed: LiveFeed }) {
                 <th>Registrato</th>
                 <th className="num">Misure</th>
                 <th className="num">Migliore</th>
+                <th title="Valore imposto alle prossime misure, al posto di quello letto dall'etilometro">Override</th>
                 <th aria-label="Azioni" />
               </tr>
             </thead>
@@ -154,6 +164,16 @@ export function UsersTab({ feed }: { feed: LiveFeed }) {
                     <td className="num utable__best">
                       {u.best_mg_l != null ? `${mgL(u.best_mg_l)} mg/l · ${u.best_percent}%` : '—'}
                     </td>
+                    <OverrideCell
+                      user={u}
+                      onSave={(value) =>
+                        run(
+                          () => setOverride(u.user_id, value).then(() => undefined),
+                          `Override per ${u.first_name} ${u.last_name}: ${mgL(value)} mg/l`,
+                        )
+                      }
+                      onClear={() => run(() => clearOverride(u.user_id), `Override tolto per ${u.first_name} ${u.last_name}`)}
+                    />
                     <td className="utable__actions">
                       <button type="button" className="btn btn--ghost btn--sm" onClick={() => setEditing(u.user_id)}>
                         Modifica
@@ -235,7 +255,7 @@ function EditRow(props: { user: UserSummary; onCancel: () => void; onSave: (firs
   return (
     <tr className="utable__editing">
       <td className="utable__id">{props.user.user_id}</td>
-      <td colSpan={5}>
+      <td colSpan={6}>
         <form id={`edit-${props.user.user_id}`} className="utable__form" onSubmit={(e) => void submit(e)}>
           <input value={first} onChange={(e) => setFirst(e.target.value)} aria-label="Nome" autoFocus />
           <input value={last} onChange={(e) => setLast(e.target.value)} aria-label="Cognome" />
@@ -250,5 +270,106 @@ function EditRow(props: { user: UserSummary; onCancel: () => void; onSave: (firs
         </button>
       </td>
     </tr>
+  )
+}
+
+/** Massimo che sta nel fondo scala del sensore (3300 mV, PROJECT_SPECS §6b): lo stesso limite del BE. */
+const OVERRIDE_MAX = 2.06
+
+/**
+ * Override delle misure di un utente: finché è impostato, ogni sua misura viene salvata con questo valore
+ * in mg/l, qualunque cosa legga l'etilometro.
+ */
+function OverrideCell(props: { user: UserSummary; onSave: (mgL: number) => Promise<void>; onClear: () => Promise<void> }) {
+  const current = props.user.override_mg_l
+  const [editing, setEditing] = useState(false)
+  const [value, setValue] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  const parsed = Number(value.replace(',', '.'))
+  const invalid = value.trim() === '' || !Number.isFinite(parsed) || parsed < 0 || parsed > OVERRIDE_MAX
+
+  const start = () => {
+    setValue(current != null ? current.toFixed(2) : '')
+    setEditing(true)
+  }
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault()
+    if (invalid) return
+    setSaving(true)
+    try {
+      await props.onSave(Math.round(parsed * 100) / 100)
+      setEditing(false)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const clear = async () => {
+    setSaving(true)
+    try {
+      await props.onClear()
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (editing) {
+    return (
+      <td className="utable__override is-editing">
+        <form
+          className="override__form"
+          onSubmit={(e) => void save(e)}
+          onKeyDown={(e) => e.key === 'Escape' && setEditing(false)}
+        >
+          <input
+            type="number"
+            inputMode="decimal"
+            min={0}
+            max={OVERRIDE_MAX}
+            step={0.01}
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            aria-label={`Override in mg/l per ${props.user.first_name} ${props.user.last_name}`}
+            placeholder="mg/l"
+            autoFocus
+          />
+          <button type="submit" className="btn btn--primary btn--sm" disabled={invalid || saving}>
+            Salva
+          </button>
+          <button type="button" className="btn btn--ghost btn--sm" onClick={() => setEditing(false)}>
+            Annulla
+          </button>
+        </form>
+      </td>
+    )
+  }
+
+  return (
+    <td className={`utable__override${current != null ? ' is-set' : ''}`}>
+      <span className="override__row">
+        {current != null ? (
+          <>
+            <span className="override__value" title="Le prossime misure useranno questo valore">
+              {mgL(current)} mg/l · {props.user.override_percent}%
+            </span>
+            <button type="button" className="btn btn--ghost btn--sm" onClick={start} disabled={saving}>
+              Cambia
+            </button>
+            <button type="button" className="btn btn--danger btn--sm" onClick={() => void clear()} disabled={saving}>
+              Togli
+            </button>
+          </>
+        ) : (
+          <>
+            <span className="utable__muted">—</span>
+            <button type="button" className="btn btn--ghost btn--sm" onClick={start}>
+              Imposta
+            </button>
+          </>
+        )}
+      </span>
+    </td>
   )
 }

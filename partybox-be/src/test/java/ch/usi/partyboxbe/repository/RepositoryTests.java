@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ch.usi.partyboxbe.model.Measurement;
+import ch.usi.partyboxbe.model.MeasurementOverride;
 import ch.usi.partyboxbe.model.User;
 import java.util.List;
 import java.util.Set;
@@ -23,6 +24,7 @@ class RepositoryTests {
 
     @Autowired UserRepository users;
     @Autowired MeasurementRepository measurements;
+    @Autowired MeasurementOverrideRepository overrides;
 
     @Test
     void findsUserByCard() {
@@ -127,5 +129,16 @@ class RepositoryTests {
         assertThat(measurements.deleteByUserId(a.getId())).isEqualTo(1);
 
         assertThat(measurements.findAll()).extracting(m -> m.getUser().getId()).contains(b.getId()).doesNotContain(a.getId());
+    }
+
+    @Test
+    void overrideIsKeyedByUser() {
+        User user = users.saveAndFlush(new User("Mario", "Rossi", "AA0000000040"));
+        overrides.saveAndFlush(new MeasurementOverride(user, 1475));
+
+        assertThat(overrides.findById(user.getId())).get().satisfies(found -> {
+            assertThat(found.getValueMv()).isEqualTo(1475);
+            assertThat(found.getUpdatedAt()).isNotNull();
+        });
     }
 }

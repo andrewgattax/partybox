@@ -37,6 +37,14 @@ public final class AlcoholScale {
         return Math.round(raw * 100) / 100.0;
     }
 
+    /**
+     * mg/l → mV, inverso di {@link #mgPerLiter} (per gli override impostati dalla dashboard): con 2 decimali
+     * il valore torna identico.
+     */
+    public static int millivolts(double mgL) {
+        return (int) Math.round(BASELINE_MV + Math.max(0, mgL) * MV_PER_MG_L);
+    }
+
     /** mg/l → scala 0–100 per interpolazione lineare sulla tabella; 100 oltre i 2,00 mg/l. */
     public static int percent(double mgL) {
         if (mgL <= 0) {

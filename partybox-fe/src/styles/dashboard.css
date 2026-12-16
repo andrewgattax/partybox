@@ -995,6 +995,44 @@
   padding: 7px 10px;
 }
 
+/* ---- Override delle misure: oro quando è impostato ---- */
+
+.utable td.utable__override {
+  white-space: nowrap;
+}
+.utable td.utable__override.is-set,
+.utable td.utable__override.is-editing {
+  background: #ffd24a24;
+  box-shadow: inset 4px 0 0 var(--gold), 0 4px 0 var(--step);
+}
+.override__row,
+.dash .override__form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.override__row .btn:first-of-type {
+  margin-left: auto;
+}
+.override__value {
+  color: var(--gold);
+  font-weight: 700;
+}
+.override__form input {
+  width: 84px;
+  padding: 5px 8px;
+  background: var(--sunk);
+  border: 0;
+  border-radius: 0;
+  box-shadow: inset 4px 0 0 var(--gold), inset 0 -2px 0 var(--gold);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+}
+.override__form input:focus {
+  outline: none;
+}
+
 /* ---- Zona pericolosa ---- */
 
 .dash .danger {

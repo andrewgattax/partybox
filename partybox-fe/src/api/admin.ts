@@ -1,6 +1,6 @@
 import { API_URL } from '../config'
 import { ProblemError, readProblem } from './signup'
-import type { Registration, Settings, UserSummary } from './types'
+import type { MeasurementOverride, Registration, Settings, UserSummary } from './types'
 
 /** Chiamata REST: errori del BE come `ProblemError` (application/problem+json). */
 async function call(path: string, init?: RequestInit): Promise<Response> {
@@ -24,6 +24,21 @@ export async function updateUser(id: number, firstName: string, lastName: string
 
 export async function deleteUser(id: number): Promise<void> {
   await call(`/api/users/${id}`, { method: 'DELETE' })
+}
+
+/** Le prossime misure dell'utente verranno salvate con questo valore (mg/l, 0–2.06), qualunque cosa legga il sensore. */
+export async function setOverride(id: number, mgL: number): Promise<MeasurementOverride> {
+  const res = await call(`/api/users/${id}/override`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mg_l: mgL }),
+  })
+  return res.json() as Promise<MeasurementOverride>
+}
+
+/** Toglie l'override: le misure tornano a usare il valore del sensore. */
+export async function clearOverride(id: number): Promise<void> {
+  await call(`/api/users/${id}/override`, { method: 'DELETE' })
 }
 
 /** Elimina tutti gli utenti e tutte le misure. */

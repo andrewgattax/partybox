@@ -25,9 +25,11 @@ import ch.usi.partyboxbe.exception.InvalidDeviceMessageException;
 import ch.usi.partyboxbe.exception.StaleRequestException;
 import ch.usi.partyboxbe.exception.SystemBusyException;
 import ch.usi.partyboxbe.model.Measurement;
+import ch.usi.partyboxbe.model.MeasurementOverride;
 import ch.usi.partyboxbe.model.Phase;
 import ch.usi.partyboxbe.model.SystemState;
 import ch.usi.partyboxbe.model.User;
+import ch.usi.partyboxbe.repository.MeasurementOverrideRepository;
 import ch.usi.partyboxbe.repository.MeasurementRepository;
 import ch.usi.partyboxbe.repository.UserRepository;
 import java.time.Instant;
@@ -54,6 +56,7 @@ class MeasurementServiceTests {
     UserService userService;
     UserRepository userRepository;
     MeasurementRepository measurementRepository;
+    MeasurementOverrideRepository overrideRepository;
     List<Object> events;
     MeasurementService service;
     DevicePresenceService presenceService;
@@ -64,10 +67,11 @@ class MeasurementServiceTests {
         userService = mock(UserService.class);
         userRepository = mock(UserRepository.class);
         measurementRepository = mock(MeasurementRepository.class);
+        overrideRepository = mock(MeasurementOverrideRepository.class);
         presenceService = mock(DevicePresenceService.class);
         events = new ArrayList<>();
         service = new MeasurementService(
-                stateService, userService, userRepository, measurementRepository, presenceService, events::add);
+                stateService, userService, userRepository, measurementRepository, overrideRepository, presenceService, events::add);
     }
 
     @Nested
@@ -164,6 +168,27 @@ class MeasurementServiceTests {
             assertThat(saved.getValue().getBaselineMv()).isNull();
             assertThat(saved.getValue().getUser()).isSameAs(marioRef);
             assertThat(events).containsExactly(new MeasurementCompletedEvent(REQUEST_ID, MARIO, 1234, NOW));
+        }
+
+        @ParameterizedTest
+        @ValueSource(ints = {1234, -1, 3301})
+        void overrideReplacesSensorValueEvenWhenInvalid(int sensorValue) {
+            when(userService.getById(42)).thenReturn(MARIO);
+            when(overrideRepository.findById(42L))
+                    .thenReturn(Optional.of(new MeasurementOverride(new User("Mario", "Rossi", "04A1B2C3"), 2000)));
+            when(measurementRepository.saveAndFlush(any(Measurement.class))).thenAnswer(inv -> {
+                Measurement m = inv.getArgument(0);
+                ReflectionTestUtils.setField(m, "measuredAt", NOW);
+                return m;
+            });
+
+            service.onMeasureResult(new MeasureResultMessage(42L, REQUEST_ID, sensorValue, 210));
+
+            ArgumentCaptor<Measurement> saved = ArgumentCaptor.forClass(Measurement.class);
+            verify(measurementRepository).saveAndFlush(saved.capture());
+            assertThat(saved.getValue().getValueMv()).isEqualTo(2000);
+            assertThat(saved.getValue().getBaselineMv()).isEqualTo(210);
+            assertThat(events).containsExactly(new MeasurementCompletedEvent(REQUEST_ID, MARIO, 2000, NOW));
         }
 
         @ParameterizedTest

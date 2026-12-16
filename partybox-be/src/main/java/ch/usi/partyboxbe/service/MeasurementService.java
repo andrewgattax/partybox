@@ -12,8 +12,10 @@ import ch.usi.partyboxbe.exception.StaleRequestException;
 import ch.usi.partyboxbe.exception.SystemBusyException;
 import ch.usi.partyboxbe.model.CardUid;
 import ch.usi.partyboxbe.model.Measurement;
+import ch.usi.partyboxbe.model.MeasurementOverride;
 import ch.usi.partyboxbe.model.Phase;
 import ch.usi.partyboxbe.model.SystemState;
+import ch.usi.partyboxbe.repository.MeasurementOverrideRepository;
 import ch.usi.partyboxbe.repository.MeasurementRepository;
 import ch.usi.partyboxbe.repository.UserRepository;
 import java.util.Objects;
@@ -42,6 +44,7 @@ public class MeasurementService {
     private final UserService userService;
     private final UserRepository userRepository;
     private final MeasurementRepository measurementRepository;
+    private final MeasurementOverrideRepository overrideRepository;
     private final DevicePresenceService presenceService;
     private final ApplicationEventPublisher events;
 
@@ -108,6 +111,13 @@ public class MeasurementService {
 
         UserDto user = userService.getById(result.userId());
         int value = result.valueMv();
+        // override dalla dashboard: si salva (e si manda a tutti) il valore imposto, qualunque cosa abbia letto A2
+        Optional<MeasurementOverride> override = overrideRepository.findById(user.id());
+        if (override.isPresent()) {
+            log.info("[MEASURE] Override per {} (utente {}): {} mV al posto di {} mV letti da A2 (richiesta {})",
+                    user.fullName(), user.id(), override.get().getValueMv(), value, result.requestId());
+            value = override.get().getValueMv();
+        }
         if (value < 0 || value > MAX_VALUE_MV) {
             log.warn("[MEASURE] Fallita: valore fuori scala {} mV per {} (utente {}, richiesta {})",
                     value, user.fullName(), user.id(), result.requestId());

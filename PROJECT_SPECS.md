@@ -337,11 +337,20 @@ Tutti i JSON (REST, SSE, MQTT, WS) sono in `snake_case`. Gli errori REST sono
 | `GET` | `/api/leaderboard` | — | `200` stesso formato del messaggio WS `leaderboard` |
 | `GET` | `/api/status` | — | `200` `{"state": "IDLE" \| "SIGNUP" \| "MEASURING", "user_id"?, "expires_at"?}` |
 | `GET` | `/api/devices` | — | `200` stesso formato del messaggio WS `devices` (senza `type`) |
-| `GET` | `/api/users` | — | `200` `[{"user_id", "first_name", "last_name", "card_uid", "registered_at", "measurements_count", "best_mg_l"?, "best_percent"?}]`, più recenti prima (best assenti se nessuna misura) |
+| `GET` | `/api/users` | — | `200` `[{"user_id", "first_name", "last_name", "card_uid", "registered_at", "measurements_count", "best_mg_l"?, "best_percent"?, "override_mg_l"?, "override_percent"?}]`, più recenti prima (best assenti se nessuna misura, override assenti se non impostato) |
 | `PATCH` | `/api/users/{id}` | `{"first_name", "last_name"}` | `200` utente aggiornato · `400` dati non validi · `404` |
-| `DELETE` | `/api/users/{id}` | — | `204` utente e sue misure eliminati · `404` · `409` sistema non `IDLE` |
+| `DELETE` | `/api/users/{id}` | — | `204` utente, sue misure e suo override eliminati · `404` · `409` sistema non `IDLE` |
+| `PUT` | `/api/users/{id}/override` | `{"mg_l": 1.25}` (0–2.06, 2 decimali) | `200` `{"user_id", "mg_l", "percent", "updated_at"}` · `400` valore non valido · `404` |
+| `DELETE` | `/api/users/{id}/override` | — | `204` override tolto (idempotente) · `404` utente inesistente |
 | `DELETE` | `/api/users` | — | `204` **tutti** gli utenti e tutte le misure eliminati · `409` sistema non `IDLE` |
 | `DELETE` | `/api/measurements` | — | `204` **tutte** le misure eliminate (gli utenti restano) · `409` sistema non `IDLE` |
+
+**Override delle misure** (mock del sensore): finché un utente ha un override, ogni sua misura completata
+viene salvata con quel valore al posto di quello letto da A2, anche se A2 ha mandato un valore fuori
+scala; la misura resta un `measure_result` normale per FE, classifica e feedback ad A1/A2 (nessuno vede
+che è imposto). `baseline_mv` resta quello di A2. Il valore reale finisce solo nel log del BE. Si può
+impostare anche durante una misura (vale per il risultato che arriva dopo). Non c'è niente da imporre se
+A2 non manda un risultato: senza soffio la misura fallisce per timeout come sempre.
 
 Gli endpoint di gestione (`/api/users`, `DELETE /api/measurements`) servono alla dashboard
 dell'operatore. `card_uid` (UID della card NFC, esadecimale maiuscolo) esce dal BE solo verso la
@@ -453,6 +462,13 @@ CREATE TABLE measurements (
   baseline_mv INT    NULL,                    -- aria pulita prima della misura
   measured_at DATETIME(6) NOT NULL,           -- UTC
   KEY idx_measurements_user (user_id),
+  FOREIGN KEY (user_id) REFERENCES users(id)
+);
+
+CREATE TABLE measurement_overrides (          -- al massimo un override per utente (5b)
+  user_id     BIGINT PRIMARY KEY,
+  value_mv    INT    NOT NULL,                -- valore imposto, 0..3300 (in API in mg/l)
+  updated_at  DATETIME(6) NOT NULL,           -- UTC
   FOREIGN KEY (user_id) REFERENCES users(id)
 );
 ```

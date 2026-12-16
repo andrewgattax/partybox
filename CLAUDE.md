@@ -53,11 +53,13 @@ La storia dei vecchi repo separati è conservata sotto ogni sottocartella (`git 
     stessi messaggi MQTT e la 8080 sarebbe occupata. Prima: `docker compose stop backend` (dalla radice).
   - **Stato**: tutti i capitoli di BACKEND_SPECS.md implementati (misura, signup SSE, WebSocket,
     leaderboard, health, gestione utenti). Endpoint: `POST /api/signup` (SSE), `GET /api/leaderboard`,
-    `GET /api/status`, `GET /api/devices`, `GET /api/activity`, `GET|PATCH|DELETE /api/users[/{id}]`, `GET|PATCH /api/settings`,
+    `GET /api/status`, `GET /api/devices`, `GET /api/activity`, `GET|PATCH|DELETE /api/users[/{id}]`, `PUT|DELETE /api/users/{id}/override`, `GET|PATCH /api/settings`,
     `DELETE /api/measurements`, `ws://…/ws`, `GET /actuator/health`. Gli endpoint di gestione non hanno
     autenticazione (rete locale) e rifiutano le eliminazioni con 409 se il sistema non è IDLE.
   - **DB**: schema generato da Hibernate (`ddl-auto: update`) dalle entity in `model/` (`User` → `users`,
-    `Measurement` → `measurements`). Repository in `repository/`.
+    `Measurement` → `measurements`, `MeasurementOverride` → `measurement_overrides`). Repository in `repository/`.
+  - **Override delle misure** (mock): dal tab Utenti si impone a un utente un valore in mg/l (salvato in mV in
+    `measurement_overrides`); `MeasurementService` salva quello al posto del valore di A2 (PROJECT_SPECS §5b).
   - **Classifica**: per utente conta l'**ultima** misura, non la migliore (chi ha smaltito scende); campi
     `last_value_mv`/`last_mg_l`/`last_percent`. Il best resta solo in `GET /api/users` (tab Utenti).
   - **Valori**: su DB solo i mV grezzi; `model/AlcoholScale` li converte in uscita in mg/l e scala 0–100
@@ -82,7 +84,7 @@ La storia dei vecchi repo separati è conservata sotto ogni sottocartella (`git 
       (`components/leaderboard/takeoverSound.ts`: finché il browser blocca l'autoplay la pagina chiede un click o
       un tasto, una volta sola); il tabellone mostra il nuovo primo solo 2 s dopo,
       quando l'annuncio copre già lo schermo (`HOLD_MS` in `LeaderboardPage.tsx`); tasto `T` per provarlo.
-    - `/dashboard` (tab Monitor) e `/dashboard/users` (tab Utenti: UID della card, ricerca anche per card, modifica ed eliminazione utenti, reset di
+    - `/dashboard` (tab Monitor) e `/dashboard/users` (tab Utenti: UID della card, ricerca anche per card, modifica ed eliminazione utenti, override delle misure in mg/l, reset di
       misure e registrazioni con conferma a doppio click) — portatile dell'operatore, stesso stile del tabellone in versione contenuta (viola, Poppins,
       celle inclinate con gradino, oro; `styles/dashboard.css`, sfondi inclinati via `::before`): pannello grande "Stato del sistema"
       colorato come il LED (verde pronto, blu registrazione, giallo misura), interruttore "Annuncio TV" (`TakeoverPanel`), registrazione utenti, monitor

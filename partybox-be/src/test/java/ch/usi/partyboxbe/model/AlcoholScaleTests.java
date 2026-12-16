@@ -47,4 +47,14 @@ class AlcoholScaleTests {
             previous = p;
         }
     }
+
+    @Test
+    void millivoltsIsTheInverseForTwoDecimals() {
+        for (int cents = 0; cents <= 206; cents++) {
+            double mgL = cents / 100.0;
+            int mv = AlcoholScale.millivolts(mgL);
+            assertThat(mv).isBetween(200, 3300);
+            assertThat(AlcoholScale.mgPerLiter(mv)).isEqualTo(mgL);
+        }
+    }
 }

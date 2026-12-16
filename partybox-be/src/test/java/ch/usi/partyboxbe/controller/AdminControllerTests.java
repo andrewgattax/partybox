@@ -7,10 +7,12 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ch.usi.partyboxbe.dto.api.OverrideDto;
 import ch.usi.partyboxbe.dto.api.RegistrationDto;
 import ch.usi.partyboxbe.dto.api.UserSummaryDto;
 import ch.usi.partyboxbe.exception.SystemBusyException;
@@ -36,8 +38,8 @@ class AdminControllerTests {
     @Test
     void listOmitsBestWhenUserHasNoMeasurements() throws Exception {
         when(adminService.listUsers()).thenReturn(List.of(
-                new UserSummaryDto(1, "Mario", "Rossi", "04A1B2C3", NOW, 2, 0.69, 32),
-                new UserSummaryDto(2, "Luigi", "Verdi", "04A1B2C4", NOW, 0, null, null)));
+                new UserSummaryDto(1, "Mario", "Rossi", "04A1B2C3", NOW, 2, 0.69, 32, 0.85, 40),
+                new UserSummaryDto(2, "Luigi", "Verdi", "04A1B2C4", NOW, 0, null, null, null, null)));
 
         mvc.perform(get("/api/users"))
                 .andExpect(status().isOk())
@@ -46,7 +48,10 @@ class AdminControllerTests {
                 .andExpect(jsonPath("$[0].best_mg_l").value(0.69))
                 .andExpect(jsonPath("$[0].measurements_count").value(2))
                 .andExpect(jsonPath("$[1].best_mg_l").doesNotExist())
-                .andExpect(jsonPath("$[1].best_percent").doesNotExist());
+                .andExpect(jsonPath("$[1].best_percent").doesNotExist())
+                .andExpect(jsonPath("$[0].override_mg_l").value(0.85))
+                .andExpect(jsonPath("$[0].override_percent").value(40))
+                .andExpect(jsonPath("$[1].override_mg_l").doesNotExist());
     }
 
     @Test
@@ -97,5 +102,41 @@ class AdminControllerTests {
         mvc.perform(delete("/api/measurements"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("system_busy"));
+    }
+
+    @Test
+    void putSetsOverride() throws Exception {
+        when(adminService.setOverride(1, 0.85)).thenReturn(new OverrideDto(1, 0.85, 40, NOW));
+
+        mvc.perform(put("/api/users/1/override").contentType(MediaType.APPLICATION_JSON).content("{\"mg_l\": 0.85}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user_id").value(1))
+                .andExpect(jsonPath("$.mg_l").value(0.85))
+                .andExpect(jsonPath("$.percent").value(40))
+                .andExpect(jsonPath("$.updated_at").value("2026-12-04T20:00:00Z"));
+    }
+
+    @Test
+    void putValidatesOverride() throws Exception {
+        for (String body : new String[] {"{}", "{\"mg_l\": -0.01}", "{\"mg_l\": 2.07}", "{\"mg_l\": 0.123}"}) {
+            mvc.perform(put("/api/users/1/override").contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("validation_failed"));
+        }
+        verifyNoInteractions(adminService);
+    }
+
+    @Test
+    void overrideOfMissingUserIs404() throws Exception {
+        when(adminService.setOverride(9, 0.5)).thenThrow(new UserNotFoundException(9));
+
+        mvc.perform(put("/api/users/9/override").contentType(MediaType.APPLICATION_JSON).content("{\"mg_l\": 0.5}"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void deleteClearsOverride() throws Exception {
+        mvc.perform(delete("/api/users/1/override")).andExpect(status().isNoContent());
+        verify(adminService).clearOverride(1);
     }
 }

@@ -127,6 +127,17 @@ export interface UserSummary {
   /** Assenti se l'utente non ha misure. */
   best_mg_l?: number
   best_percent?: number
+  /** Override delle misure (mock del sensore): assenti se le misure usano il valore letto da A2. */
+  override_mg_l?: number
+  override_percent?: number
+}
+
+/** Risposta di PUT /api/users/{id}/override. */
+export interface MeasurementOverride {
+  user_id: number
+  mg_l: number
+  percent: number
+  updated_at: string
 }
 
 // ---- Storico (GET /api/activity) ----
