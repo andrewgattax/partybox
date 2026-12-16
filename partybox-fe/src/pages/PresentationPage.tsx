@@ -1,4 +1,5 @@
-import { useEffect, useState, type CSSProperties } from 'react'
+import type { CSSProperties } from 'react'
+import { useIsFullscreen } from '../hooks/useFullscreen'
 import '@fontsource/poppins/600.css'
 import '@fontsource/poppins/800.css'
 import '../styles/presentation.css'
@@ -16,25 +17,10 @@ const BUBBLES = Array.from({ length: 22 }, (_, i) => ({
 
 /**
  * Sfondo per la presentazione del progetto: titolo PARTYBOX nello stile del tabellone, con poche
- * animazioni in loop. Tasto F per lo schermo intero.
+ * animazioni in loop. Tasto F per lo schermo intero (gestito per tutto il sito in App).
  */
 export function PresentationPage() {
-  const [fullscreen, setFullscreen] = useState(() => document.fullscreenElement != null)
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() !== 'f' || e.ctrlKey || e.metaKey || e.altKey) return
-      if (document.fullscreenElement) void document.exitFullscreen()
-      else void document.documentElement.requestFullscreen().catch(() => undefined)
-    }
-    const onChange = () => setFullscreen(document.fullscreenElement != null)
-    window.addEventListener('keydown', onKey)
-    document.addEventListener('fullscreenchange', onChange)
-    return () => {
-      window.removeEventListener('keydown', onKey)
-      document.removeEventListener('fullscreenchange', onChange)
-    }
-  }, [])
+  const fullscreen = useIsFullscreen()
 
   return (
     <div className={`pres${fullscreen ? ' is-fullscreen' : ''}`}>

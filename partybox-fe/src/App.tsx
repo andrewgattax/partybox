@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { useFullscreenKey } from './hooks/useFullscreen'
 import { useLiveFeed } from './hooks/useLiveFeed'
 import { DashboardPage } from './pages/DashboardPage'
 import { LeaderboardPage } from './pages/LeaderboardPage'
@@ -10,10 +11,12 @@ import { navigate, useRoute } from './router'
  * - `/leaderboard` per il TV sopra il DJ
  * - `/dashboard` per il portatile dell'operatore
  * più `/presentation`, sfondo statico per presentare il progetto (non usa il feed).
+ * Su ogni pagina il tasto F mette o toglie lo schermo intero.
  */
 export default function App() {
   const route = useRoute()
   const feed = useLiveFeed()
+  useFullscreenKey()
 
   useEffect(() => {
     document.title = TITLES[route]
@@ -50,7 +53,7 @@ function Home() {
         </a>
         <a href="/presentation" onClick={(e) => (e.preventDefault(), navigate('/presentation'))}>
           <strong>Presentazione</strong>
-          <span>Sfondo per presentare il progetto (F per lo schermo intero)</span>
+          <span>Sfondo per presentare il progetto</span>
         </a>
       </nav>
     </main>
