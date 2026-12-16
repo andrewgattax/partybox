@@ -318,15 +318,16 @@ void EthDisplay::draw() {
       break;
     case Screen::MEASURING:
       nameTitle();
-      bigNumber(String(d.number), "s", 34);
-      drawBar(0, 38, W, 7, d.bar);  // timeout: si svuota
-      if (d.flag) {
+      if (!d.flag) {
+        // Conto alla rovescia: 3, 2, 1 grande al centro.
+        g.setFont(u8g2_font_logisoso24_tn);
+        drawCentered(String(d.number).c_str(), 48);
         g.setFont(u8g2_font_6x10_tf);
-        g.drawUTF8(SHIFTS[shift_][0], 59 + SHIFTS[shift_][1], "Soffio");
-        drawBar(40, 51, W - 40, 9, d.bar2);
+        drawCentered("Preparati...", 62);
       } else {
-        g.setFont(u8g2_font_7x14B_tf);
-        drawCentered("Soffia!", 61);
+        g.setFont(u8g2_font_logisoso16_tr);
+        drawCentered("SOFFIA!", 38);
+        drawBar(0, 46, W, 10, d.bar2);  // si riempie in BLOW_TIME_MS
       }
       break;
     case Screen::SENT:

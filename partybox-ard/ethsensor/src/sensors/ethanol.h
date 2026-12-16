@@ -8,16 +8,15 @@
 //
 // Campionamento non bloccante, un campione ogni SAMPLE_INTERVAL_MS, solo durante un'attività:
 //   - linea di base: media semplice di N campioni in aria pulita;
-//   - soffio: media mobile sugli ultimi N_AVG_VALUE_SMOOTHING campioni; il soffio è valido quando la
-//     media resta sopra la soglia per blowTimeMs di fila. Risultato: il massimo della media durante
-//     quel soffio.
+//   - soffio (variante override): finestra fissa di durationMs con media mobile sugli ultimi
+//     N_AVG_VALUE_SMOOTHING campioni. Risultato: il massimo della media nella finestra, qualunque sia.
 namespace ethanol {
 
 enum class Event : uint8_t {
   NONE,           // nessun campione nuovo
   SAMPLE,         // nuovo campione (la fase sopra/sotto soglia può essere cambiata)
   BASELINE_DONE,  // linea di base pronta: baselineMv()
-  BLOW_DONE,      // soffio completato: blowMaxMv()
+  BLOW_DONE,      // finestra del soffio finita: blowMaxMv()
 };
 
 // Configura ADC e pin. Da chiamare in setup().
@@ -26,9 +25,9 @@ void begin(unsigned long sampleIntervalMs, uint8_t avgWindow);
 // Linea di base: media di `samples` campioni. Interrompe un'eventuale attività in corso.
 void startBaseline(uint8_t samples);
 
-// Attesa del soffio: soglia assoluta in mV (linea di base + BLOW_THRESHOLD_MV) e durata del soffio
-// continuo richiesta. Azzera la media mobile. Interrompe un'eventuale attività in corso.
-void startBlow(uint32_t thresholdMv, unsigned long blowTimeMs);
+// Finestra del soffio di durationMs: campiona e tiene il massimo della media mobile. Azzera la media.
+// Interrompe un'eventuale attività in corso.
+void startBlow(unsigned long durationMs);
 
 // Interrompe l'attività in corso senza risultato.
 void stop();
@@ -43,9 +42,7 @@ bool blowRunning();
 uint32_t baselineMv();  // ultima linea di base calcolata
 uint32_t lastMv();      // ultimo campione grezzo (prima della media)
 uint32_t averageMv();   // media mobile corrente (soffio)
-uint32_t thresholdMv(); // soffio: soglia assoluta in uso
-bool aboveThreshold();  // soffio: media sopra soglia all'ultimo campione
-unsigned long blowElapsedMs();  // soffio: da quanto la media è sopra soglia di fila (0 se sotto)
-uint32_t blowMaxMv();   // soffio: massimo della media durante il soffio in corso / completato
+unsigned long blowElapsedMs();  // soffio: tempo passato dall'inizio della finestra
+uint32_t blowMaxMv();   // soffio: massimo della media nella finestra in corso / finita
 
 }  // namespace ethanol

@@ -31,11 +31,9 @@ uint8_t baselineCount = 0;
 uint32_t baselineSum = 0;
 uint32_t baseline = 0;
 
-// Soffio
-uint32_t threshold = 0;
+// Soffio: finestra fissa
 unsigned long blowTime = 0;
-bool above = false;
-unsigned long aboveSince = 0;
+unsigned long blowStart = 0;
 uint32_t blowMax = 0;
 
 bool readMv(uint32_t& outMv) {
@@ -83,19 +81,16 @@ void startBaseline(uint8_t n) {
   start(Mode::BASELINE);
 }
 
-void startBlow(uint32_t thresholdMv, unsigned long blowTimeMs) {
-  threshold = thresholdMv;
-  blowTime = blowTimeMs;
-  above = false;
-  aboveSince = 0;
+void startBlow(unsigned long durationMs) {
+  blowTime = durationMs;
   blowMax = 0;
   resetAverage();
+  blowStart = millis();
   start(Mode::BLOW);
 }
 
 void stop() {
   mode = Mode::IDLE;
-  above = false;
 }
 
 Event update() {
@@ -118,24 +113,12 @@ Event update() {
     return Event::SAMPLE;
   }
 
-  // Mode::BLOW (ETH_SPECS §6.4)
+  // Mode::BLOW: finestra fissa, si tiene il massimo della media mobile.
   avgMv = pushAverage(mv);
-  if (avgMv > threshold) {
-    if (!above) {
-      above = true;
-      aboveSince = now;
-      blowMax = avgMv;
-    } else if (avgMv > blowMax) {
-      blowMax = avgMv;
-    }
-    if (now - aboveSince >= blowTime) {
-      mode = Mode::IDLE;
-      return Event::BLOW_DONE;
-    }
-  } else {
-    // Soffio interrotto: si riparte da zero.
-    above = false;
-    blowMax = 0;
+  if (avgMv > blowMax) blowMax = avgMv;
+  if (now - blowStart >= blowTime) {
+    mode = Mode::IDLE;
+    return Event::BLOW_DONE;
   }
   return Event::SAMPLE;
 }
@@ -160,20 +143,12 @@ uint32_t lastMv() {
   return rawMv;
 }
 
-uint32_t thresholdMv() {
-  return threshold;
-}
-
 uint32_t averageMv() {
   return avgMv;
 }
 
-bool aboveThreshold() {
-  return above;
-}
-
 unsigned long blowElapsedMs() {
-  return above ? millis() - aboveSince : 0;
+  return mode == Mode::BLOW ? millis() - blowStart : blowTime;
 }
 
 uint32_t blowMaxMv() {

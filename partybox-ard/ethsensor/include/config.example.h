@@ -43,8 +43,9 @@ constexpr unsigned long WATCHDOG_TIMEOUT_MS     = 20000;  // loop() bloccato olt
 // ---- Rilevamento del soffio (ETH_SPECS.md §6.4) ----
 constexpr unsigned long SAMPLE_INTERVAL_MS    = 100;   // un campione da A0 ogni 100 ms
 constexpr uint8_t       N_AVG_VALUE_SMOOTHING = 8;     // media mobile sugli ultimi N campioni (massimo 32)
-constexpr uint32_t      BLOW_THRESHOLD_MV     = 150;   // si sta soffiando: media > linea di base + soglia
-constexpr unsigned long BLOW_TIME_MS          = 3000;  // soffio valido: sopra soglia di fila per questo tempo
+constexpr uint32_t      BLOW_THRESHOLD_MV     = 150;   // non usato nella variante override
+constexpr unsigned long COUNTDOWN_MS          = 3000;  // variante override: "3, 2, 1" prima del soffio
+constexpr unsigned long BLOW_TIME_MS          = 4000;  // variante override: finestra fissa del soffio, poi si pubblica il massimo
 
 // ---- Linea di base (ETH_SPECS.md §6.6) ----
 constexpr unsigned long BASELINE_INTERVAL_MS = 60UL * 1000;  // lettura in aria pulita, solo senza misura in corso

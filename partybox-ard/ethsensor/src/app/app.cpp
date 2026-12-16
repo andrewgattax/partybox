@@ -51,9 +51,12 @@ bool hasBaseline = false;
 uint32_t baselineMv = 0;
 unsigned long lastBaselineAt = 0;
 
-// ---- Misura in corso (ETH_SPECS §6.3–§6.5) ----
+// ---- Misura in corso (ETH_SPECS §6.3–§6.5, variante override) ----
+// Conto alla rovescia di COUNTDOWN_MS ("3, 2, 1"), poi SOFFIA! per BLOW_TIME_MS: alla fine si pubblica
+// il massimo della media, qualunque sia (il valore vero lo decide l'override del BE).
 enum class Phase : uint8_t {
-  SAMPLING,  // in attesa del soffio / soffio in corso
+  COUNTDOWN, // 3, 2, 1
+  SAMPLING,  // finestra del soffio
   SENT,      // risultato pubblicato, in attesa dell'esito
   EXPIRED,   // tempo scaduto senza soffio completo: nulla pubblicato, in attesa dell'esito
   STOPPED,   // interrotta dallo status IDLE: nulla pubblicato, in attesa dell'esito
@@ -61,17 +64,22 @@ enum class Phase : uint8_t {
 
 struct Measure {
   bool active = false;
-  Phase phase = Phase::SAMPLING;
+  Phase phase = Phase::COUNTDOWN;
   long userId = 0;
   String requestId;
   String name;
   unsigned long startedAt = 0;
   unsigned long timeoutMs = 0;
+  unsigned long blowAt = 0;   // inizio della finestra del soffio
   unsigned long endedAt = 0;
-  uint32_t thresholdMv = 0;
-  bool above = false;  // fase sopra soglia (colore del LED), congelata a fine campionamento
+  bool blowing = false;       // finestra iniziata (colore del LED), resta tale fino alla chiusura
 };
 Measure measure;
+
+// Conto alla rovescia o finestra del soffio in corso (non ancora in attesa dell'esito).
+bool measureRunning() {
+  return measure.active && (measure.phase == Phase::COUNTDOWN || measure.phase == Phase::SAMPLING);
+}
 
 // ---- Esito in corso: schermata temporanea (ETH_SPECS §6, §7.1) ----
 struct Outcome {
@@ -87,6 +95,7 @@ unsigned long lastDebugLine = 0;
 
 const char* phaseName(Phase p) {
   switch (p) {
+    case Phase::COUNTDOWN: return "conto alla rovescia";
     case Phase::SAMPLING: return "campionamento";
     case Phase::SENT: return "inviata";
     case Phase::EXPIRED: return "scaduta";
@@ -116,8 +125,8 @@ bool isConnectedState(LocalState s) {
          s == LocalState::MEASURING;
 }
 
-// Colore del LED per lo stato (PROJECT_SPECS §4.5). Respira sempre; in MEASURING blu sotto soglia,
-// arancione sopra, con cambio immediato.
+// Colore del LED per lo stato (PROJECT_SPECS §4.5). Respira sempre; in MEASURING blu durante il conto
+// alla rovescia, arancione durante il soffio.
 LedColor stateColor(LocalState s) {
   switch (s) {
     case LocalState::BOOT: return LedColor::WHITE;
@@ -126,7 +135,7 @@ LedColor stateColor(LocalState s) {
     case LocalState::WAITING_STATUS: return LedColor::CYAN;
     case LocalState::WARMUP: return LedColor::VIOLET;
     case LocalState::IDLE: return LedColor::GREEN;
-    case LocalState::MEASURING: return measure.above ? LedColor::ORANGE : LedColor::BLUE;
+    case LocalState::MEASURING: return measure.blowing ? LedColor::ORANGE : LedColor::BLUE;
   }
   return LedColor::OFF;
 }
@@ -226,15 +235,17 @@ ScreenData currentScreen() {
     case LocalState::MEASURING:
       d.name = measure.name;
       switch (measure.phase) {
-        case Phase::SAMPLING: {
-          const unsigned long elapsed = now - measure.startedAt;
+        case Phase::COUNTDOWN:
           d.screen = Screen::MEASURING;
-          d.number = secondsLeft(measure.timeoutMs, elapsed);
-          d.bar = elapsed >= measure.timeoutMs
-                      ? 0
-                      : (int)((measure.timeoutMs - elapsed) * 100UL / measure.timeoutMs);
-          d.flag = measure.above;
-          d.bar2 = measure.above ? (int)(ethanol::blowElapsedMs() * 100UL / BLOW_TIME_MS) : 0;
+          d.flag = false;
+          d.number = secondsLeft(COUNTDOWN_MS, now - measure.startedAt);
+          return d;
+        case Phase::SAMPLING: {
+          const unsigned long elapsed = ethanol::blowElapsedMs();
+          d.screen = Screen::MEASURING;
+          d.flag = true;
+          d.number = secondsLeft(BLOW_TIME_MS, elapsed);
+          d.bar2 = elapsed >= BLOW_TIME_MS ? 100 : (int)(elapsed * 100UL / BLOW_TIME_MS);
           return d;
         }
         case Phase::SENT:
@@ -264,7 +275,7 @@ void render() {
     lastDebugLine = millis();
     String line = localStateName(local);
     if (measure.active && measure.phase == Phase::SAMPLING) {
-      line = String(ethanol::averageMv()) + "/" + String(measure.thresholdMv) + " mV";
+      line = String(ethanol::averageMv()) + " max " + String(ethanol::blowMaxMv()) + " mV";
     } else if (wifi.connected()) {
       line += " " + String(wifi.rssi()) + "dBm";
     }
@@ -321,7 +332,7 @@ void updateConnection() {
 // Fine del campionamento senza risultato da pubblicare (tempo scaduto, status IDLE): si aspetta
 // l'esito dal BE (6.5).
 void endMeasureLocally(Phase phase) {
-  if (!measure.active || measure.phase != Phase::SAMPLING) return;
+  if (!measureRunning()) return;
   ethanol::stop();
   measure.phase = phase;
   measure.endedAt = millis();
@@ -330,7 +341,7 @@ void endMeasureLocally(Phase phase) {
 // Misura chiusa (esito ricevuto o FEEDBACK_TIMEOUT_MS): torna allo stato dell'ultimo status.
 void closeMeasure() {
   if (!measure.active) return;
-  if (measure.phase == Phase::SAMPLING) ethanol::stop();
+  if (measureRunning()) ethanol::stop();
   measure.active = false;
   lastBaselineAt = millis();  // niente linea di base subito dopo un soffio: il sensore deve scaricarsi
 }
@@ -347,7 +358,7 @@ void publishResult() {
   String payload;
   serializeJson(doc, payload);
 
-  Serial.print("[ETH] Soffio completato: ");
+  Serial.print("[ETH] Soffio finito, massimo: ");
   Serial.print(value);
   Serial.println(" mV");
   if (!mqtt.publish(TOPIC_MEASURE_RESULT, payload)) {
@@ -361,15 +372,13 @@ void publishResult() {
 void startMeasure(long userId, const String& requestId, const String& name, long expiresInS) {
   measure = Measure();
   measure.active = true;
-  measure.phase = Phase::SAMPLING;
+  measure.phase = Phase::COUNTDOWN;
   measure.userId = userId;
   measure.requestId = requestId;
   measure.name = name;
   measure.startedAt = millis();
   measure.timeoutMs = (unsigned long)expiresInS * 1000UL;
-  if (!hasBaseline) Serial.println("[ETH] Nessuna linea di base: soglia = BLOW_THRESHOLD_MV");
-  measure.thresholdMv = (hasBaseline ? baselineMv : 0) + BLOW_THRESHOLD_MV;
-  ethanol::startBlow(measure.thresholdMv, BLOW_TIME_MS);  // interrompe un'eventuale linea di base
+  ethanol::stop();  // interrompe un'eventuale linea di base; il campionamento parte dopo il 3, 2, 1
 
   outcome.active = false;  // una nuova misura sostituisce l'esito precedente
   display.wake();
@@ -379,30 +388,26 @@ void startMeasure(long userId, const String& requestId, const String& name, long
   Serial.print(userId);
   Serial.print("): ");
   Serial.print(expiresInS);
-  Serial.print(" s, soglia ");
-  Serial.print(measure.thresholdMv);
-  Serial.println(" mV");
+  Serial.println(" s: 3, 2, 1...");
 }
 
-// Debug sul seriale a ogni campione durante la misura: valore grezzo, media, linea di base, soglia e
-// quanto manca per superarla (o di quanto la si supera), avanzamento del soffio e secondi rimasti.
+// Fine del conto alla rovescia: SOFFIA! e finestra di BLOW_TIME_MS.
+void startBlowing() {
+  measure.phase = Phase::SAMPLING;
+  measure.blowing = true;
+  measure.blowAt = millis();
+  ethanol::startBlow(BLOW_TIME_MS);
+  Serial.println("[ETH] SOFFIA!");
+}
+
+// Debug sul seriale a ogni campione durante il soffio: valore grezzo, media, massimo, tempo.
 void logSample() {
-  const uint32_t avg = ethanol::averageMv();
-  const uint32_t thr = measure.thresholdMv;
-  char gap[32];
-  if (avg > thr) {
-    snprintf(gap, sizeof(gap), "sopra di %lu mV", (unsigned long)(avg - thr));
-  } else {
-    snprintf(gap, sizeof(gap), "mancano %lu mV", (unsigned long)(thr - avg + 1));
-  }
-  char line[160];
-  snprintf(line, sizeof(line),
-           "[ETH] raw %4lu mV | media %4lu mV | base %4lu mV | soglia %4lu mV (+%lu) | %s | soffio %lu.%lu/%lu.%lu s | %d s",
-           (unsigned long)ethanol::lastMv(), (unsigned long)avg, (unsigned long)(hasBaseline ? baselineMv : 0),
-           (unsigned long)thr, (unsigned long)BLOW_THRESHOLD_MV, gap,
-           ethanol::blowElapsedMs() / 1000, (ethanol::blowElapsedMs() % 1000) / 100,
-           BLOW_TIME_MS / 1000, (BLOW_TIME_MS % 1000) / 100,
-           secondsLeft(measure.timeoutMs, millis() - measure.startedAt));
+  const unsigned long el = ethanol::blowElapsedMs();
+  char line[128];
+  snprintf(line, sizeof(line), "[ETH] raw %4lu mV | media %4lu mV | max %4lu mV | base %4lu mV | %lu.%lu/%lu.%lu s",
+           (unsigned long)ethanol::lastMv(), (unsigned long)ethanol::averageMv(),
+           (unsigned long)ethanol::blowMaxMv(), (unsigned long)(hasBaseline ? baselineMv : 0),
+           el / 1000, (el % 1000) / 100, BLOW_TIME_MS / 1000, (BLOW_TIME_MS % 1000) / 100);
   Serial.println(line);
 }
 
@@ -425,14 +430,7 @@ void updateSensor() {
     case ethanol::Event::NONE:
       break;
     case ethanol::Event::SAMPLE:
-      if (measure.active && measure.phase == Phase::SAMPLING) {
-        logSample();
-        const bool above = ethanol::aboveThreshold();
-        if (above != measure.above) {
-          measure.above = above;
-          Serial.println(above ? "[ETH] Sopra soglia: soffio in corso" : "[ETH] Sotto soglia");
-        }
-      }
+      if (measure.active && measure.phase == Phase::SAMPLING) logSample();
       break;
     case ethanol::Event::BASELINE_DONE:
       baselineMv = ethanol::baselineMv();
@@ -503,7 +501,7 @@ void onStatus(const String& payload) {
     status.state = BeState::IDLE;
     status.userId = 0;
     status.name = "";
-    if (measure.active && measure.phase == Phase::SAMPLING) {
+    if (measureRunning()) {
       Serial.println("[APP] Status IDLE durante la misura: interrotta, attendo l'esito");
       endMeasureLocally(Phase::STOPPED);
     }
@@ -566,12 +564,16 @@ void onMessage(const String& topic, const String& payload) {
 void checkTimeouts() {
   const unsigned long now = millis();
 
-  if (measure.active && measure.phase == Phase::SAMPLING && now - measure.startedAt >= measure.timeoutMs) {
-    Serial.println("[ETH] Tempo scaduto senza soffio completo: nessun risultato, attendo l'esito");
+  if (measure.active && measure.phase == Phase::COUNTDOWN && now - measure.startedAt >= COUNTDOWN_MS) {
+    startBlowing();
+  }
+
+  if (measureRunning() && now - measure.startedAt >= measure.timeoutMs) {
+    Serial.println("[ETH] Tempo scaduto: nessun risultato, attendo l'esito");
     endMeasureLocally(Phase::EXPIRED);
   }
 
-  if (measure.active && measure.phase != Phase::SAMPLING && now - measure.endedAt >= FEEDBACK_TIMEOUT_MS) {
+  if (measure.active && !measureRunning() && now - measure.endedAt >= FEEDBACK_TIMEOUT_MS) {
     Serial.println("[APP] Nessun esito dal server: misura chiusa");
     closeMeasure();
     setOutcome(Screen::NO_REPLY, DISPLAY_FEEDBACK_MS);
@@ -684,8 +686,8 @@ void printStatus() {
     Serial.print(measure.name);
     Serial.print(", media ");
     Serial.print(ethanol::averageMv());
-    Serial.print("/");
-    Serial.print(measure.thresholdMv);
+    Serial.print(" max ");
+    Serial.print(ethanol::blowMaxMv());
     Serial.print(" mV, ");
     Serial.print(secondsLeft(measure.timeoutMs, now - measure.startedAt));
     Serial.print(" s rimasti");

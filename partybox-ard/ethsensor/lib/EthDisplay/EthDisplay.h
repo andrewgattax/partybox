@@ -20,8 +20,8 @@ enum class Screen : uint8_t {
   WARMUP,     // number = secondi rimasti, bar = avanzamento 0–100, text = riga facoltativa
   WAIT,       // attesa dello status
   IDLE,       // text = linea di base ("Base 210 mV"), text2 = ultimo risultato, entrambi facoltativi
-  MEASURING,  // name, number = secondi rimasti, bar = timeout rimasto 0–100, flag = sopra soglia,
-              // bar2 = avanzamento del soffio 0–100
+  MEASURING,  // name; flag false: conto alla rovescia, number = 3/2/1;
+              // flag true: SOFFIA!, bar2 = avanzamento della finestra 0–100
   SENT,       // name: risultato pubblicato, in attesa dell'esito
   TIMEOUT,    // name, text = "Tempo scaduto" / "Misura interrotta": in attesa dell'esito
   RESULT,     // name, mgL

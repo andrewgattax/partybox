@@ -10,6 +10,13 @@ Legenda: **DA CONFERMARE** = valore provvisorio, da verificare sull'hardware.
 **Stato**: firmware implementato secondo queste specifiche, caricato sulla scheda; il BE e il simulatore
 (`partybox-sim/`) seguono lo stesso contratto (`name`, `expires_in_s`, `sensor/feedback`, timeout 30 s).
 
+> **Variante override (branch `variante/override`)**: la misura di 6.4 è sostituita da una sequenza
+> fissa. Al comando: conto alla rovescia `3, 2, 1` (`COUNTDOWN_MS`, LED 🔵 blu, display con la cifra
+> grande e `Preparati...`), poi `SOFFIA!` per `BLOW_TIME_MS` (4 s, LED 🟠 arancione, barra che si
+> riempie). Alla fine A2 pubblica **sempre** il massimo della media mobile nella finestra, qualunque
+> sia: niente soglia né soffio continuo, il valore lo decide l'override del BE. Il resto (status,
+> feedback, timeout, `S-SENT`, esiti) resta come sotto; `BLOW_THRESHOLD_MV` non è usato.
+
 ## 1. Ruolo
 
 - Su comando del BE (`measure/request`) aspetta che l'utente soffi **di fila** per `BLOW_TIME_MS`,
