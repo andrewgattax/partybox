@@ -1,9 +1,12 @@
 import { useEffect, type CSSProperties } from 'react'
 import { useIsFullscreen } from '../hooks/useFullscreen'
-import { navigate } from '../router'
+import { navigate, type Route } from '../router'
 import '@fontsource/poppins/600.css'
 import '@fontsource/poppins/800.css'
 import '../styles/presentation.css'
+
+/** Tasti per passare subito a un'altra pagina, restando a schermo intero. */
+const SHORTCUTS: Partial<Record<string, Route>> = { d: '/dashboard', l: '/leaderboard' }
 
 /** Autori del progetto, nelle celle sotto il titolo. */
 const AUTHORS = ['Manuel Montaruli', 'Andrea Gatta', 'Matteo De Finis']
@@ -18,15 +21,17 @@ const BUBBLES = Array.from({ length: 22 }, (_, i) => ({
 
 /**
  * Sfondo per la presentazione del progetto: titolo PARTYBOX nello stile del tabellone, con poche
- * animazioni in loop. Tasto F per lo schermo intero (gestito per tutto il sito in App), tasto D per passare
- * subito alla dashboard: la navigazione è interna (niente ricaricamento), quindi lo schermo intero resta.
+ * animazioni in loop. Tasto F per lo schermo intero (gestito per tutto il sito in App), D per passare subito
+ * alla dashboard e L alla classifica: la navigazione è interna (niente ricaricamento), quindi lo schermo intero resta.
  */
 export function PresentationPage() {
   const fullscreen = useIsFullscreen()
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() === 'd' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) navigate('/dashboard')
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return
+      const to = SHORTCUTS[e.key.toLowerCase()]
+      if (to) navigate(to)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

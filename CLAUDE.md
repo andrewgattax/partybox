@@ -90,7 +90,7 @@ La storia dei vecchi repo separati è conservata sotto ogni sottocartella (`git 
       (storico da `GET /api/activity` + eventi live, `hooks/useActivity.ts`), classifica compatta come mini tabellone.
   - `/presentation` — sfondo statico per presentare il progetto (`pages/PresentationPage.tsx`, `styles/presentation.css`):
     titolo PARTYBOX in oro nello stile del tabellone, nomi degli autori, animazioni in loop (fasce, bollicine,
-    riflesso). Non usa il feed. Tasto `D`: passa subito alla dashboard (navigazione interna, lo schermo intero resta).
+    riflesso). Non usa il feed. Tasti `D` e `L`: passano subito a dashboard e classifica (navigazione interna, lo schermo intero resta).
   - Tasto `F` su tutte le pagine: schermo intero (`hooks/useFullscreen.ts`, registrato una volta in `App.tsx`;
     ignorato mentre si scrive in un campo e con Ctrl/Cmd/Alt).
   - In Docker: `Dockerfile` (build Vite + nginx, `VITE_API_URL` come build arg) e `nginx.conf` (fallback SPA).

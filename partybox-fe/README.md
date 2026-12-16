@@ -44,7 +44,7 @@ Valori calcolati dal backend: sul TV solo **mg/l**; in dashboard mg/l e **percen
   (online/offline, stato comandato dal BE, colore teorico del LED, ultimo evento), log di registrazioni
   e misure, classifica compatta (il tabellone in miniatura, primi tre in oro/argento/bronzo).
 - **`/presentation`** — sfondo per presentare il progetto: titolo PARTYBOX in oro nello stile del tabellone,
-  statico con poche animazioni in loop. Tasto **`D`** per passare subito alla dashboard, restando a schermo intero.
+  statico con poche animazioni in loop. Tasti **`D`** e **`L`** per passare subito a dashboard e classifica, restando a schermo intero.
 
 Su tutte le pagine il tasto **`F`** mette o toglie lo schermo intero (non mentre si scrive in un campo).
 
