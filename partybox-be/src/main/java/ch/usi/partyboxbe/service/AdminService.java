@@ -20,7 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Gestione dei dati dalla dashboard: elenco, modifica ed eliminazione degli utenti, reset.
  * Le eliminazioni sono rifiutate durante una misura o un signup (si toglierebbe l'utente o la
- * misura sotto i piedi al flusso in corso). Ogni modifica pubblica {@link DataChangedEvent}.
+ * misura sotto i piedi al flusso in corso); in riscaldamento ({@code WARMUP}) sono permesse. Ogni modifica pubblica {@link DataChangedEvent}.
  */
 @Slf4j
 @Service
@@ -87,11 +87,11 @@ public class AdminService {
 
     private void requireIdle(String operation) {
         SystemState state = stateService.current();
-        if (!state.isIdle()) {
+        if (!state.isResting()) {
             String what = switch (state.phase()) {
                 case SIGNUP -> "è in corso una registrazione";
                 case MEASURING -> "è in corso una misura";
-                case IDLE -> "il sistema è occupato";
+                case IDLE, WARMUP -> "il sistema è occupato";
             };
             throw new SystemBusyException("Impossibile " + operation + ": " + what);
         }

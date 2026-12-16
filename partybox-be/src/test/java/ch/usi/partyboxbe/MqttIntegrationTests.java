@@ -71,7 +71,7 @@ class MqttIntegrationTests {
     void disconnectDevice() throws Exception {
         // uno scan arrivato al vero flusso di misura non deve lasciare il sistema occupato
         SystemState state = stateService.current();
-        if (!state.isIdle()) {
+        if (!state.isResting()) {
             stateService.cancel(state.requestId());
         }
         device.disconnect();

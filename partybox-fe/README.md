@@ -39,8 +39,9 @@ Valori calcolati dal backend: sul TV solo **mg/l**; in dashboard mg/l e **percen
 - **`/dashboard/users`** — tab Utenti: elenco con ricerca, modifica del nome, eliminazione, reset di tutte le
   misure o di tutte le registrazioni (pulsanti con conferma a doppio click, disattivi durante misura o signup).
 - **`/dashboard`** — portatile dell'operatore, nello stesso stile del tabellone (viola a fasce diagonali,
-  Poppins, celle inclinate con il gradino, accenti oro), più contenuto. Pannello "Stato del sistema" colorato come il LED,
-  registrazione utenti, stato in tempo reale dei due Arduino
+  Poppins, celle inclinate con il gradino, accenti oro), più contenuto. Pannello "Stato del sistema" colorato come il LED
+  (verde pronto, viola riscaldamento del sensore, blu registrazione, giallo misura; in `WARMUP` si accettano
+  solo nuove registrazioni, e registrazione ed eliminazioni restano attive), registrazione utenti, stato in tempo reale dei due Arduino
   (online/offline, stato comandato dal BE, colore teorico del LED, ultimo evento), log di registrazioni
   e misure, classifica compatta (il tabellone in miniatura, primi tre in oro/argento/bronzo).
 - **`/presentation`** — sfondo per presentare il progetto: titolo PARTYBOX in oro nello stile del tabellone,

@@ -2,10 +2,12 @@ package ch.usi.partyboxbe.service;
 
 import ch.usi.partyboxbe.config.PartyboxProperties;
 import ch.usi.partyboxbe.config.SchedulingConfig;
+import ch.usi.partyboxbe.event.DevicePresenceChangedEvent;
 import ch.usi.partyboxbe.event.SystemStateChangedEvent;
 import ch.usi.partyboxbe.event.SystemStateChangedEvent.Reason;
 import ch.usi.partyboxbe.exception.StaleRequestException;
 import ch.usi.partyboxbe.exception.SystemBusyException;
+import ch.usi.partyboxbe.model.Device;
 import ch.usi.partyboxbe.model.Phase;
 import ch.usi.partyboxbe.model.SystemState;
 import java.time.Clock;
@@ -17,6 +19,7 @@ import java.util.function.Function;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.stereotype.Service;
 
@@ -27,6 +30,11 @@ import org.springframework.stereotype.Service;
  * MEASURING si programma un timeout che riporta a IDLE; il timeout è legato al
  * {@code requestId}, quindi uno scaduto dopo un {@code complete} non ha effetto.
  * Gli eventi si pubblicano fuori dal lock, così i listener possono richiamare il service.
+ *
+ * <p>A riposo il sistema è {@code IDLE} oppure {@code WARMUP}, se A2 è online e dichiara
+ * {@code ready: false}: passa dall'uno all'altro quando cambia la presenza del sensore, e a fine
+ * operazione torna a quello dei due che vale in quel momento. Un cambio di presenza durante una
+ * registrazione o una misura conta solo alla fine.
  */
 @Slf4j
 @Service
@@ -40,6 +48,8 @@ public class SystemStateService {
     private final Object lock = new Object();
     private SystemState state = SystemState.idle();
     private ScheduledFuture<?> timeout;
+    /** A2 online con {@code ready: false}. Offline o mai sentito non è riscaldamento. */
+    private boolean sensorWarmingUp;
 
     public SystemStateService(
             PartyboxProperties props,
@@ -59,23 +69,52 @@ public class SystemStateService {
     }
 
     /**
-     * IDLE → SIGNUP con un nuovo {@code requestId}.
+     * IDLE o WARMUP → SIGNUP con un nuovo {@code requestId}: le registrazioni non servono il sensore.
      *
-     * @throws SystemBusyException se il sistema non è IDLE
+     * @throws SystemBusyException se è in corso un'altra operazione
      */
     public SystemState beginSignup(String userName) {
-        return begin(id -> SystemState.signup(id, userName, expiry(props.signup().timeout())), "registrazione");
+        return begin(id -> SystemState.signup(id, userName, expiry(props.signup().timeout())), "registrazione", true);
     }
 
     /**
      * IDLE → MEASURING per l'utente indicato.
      *
      * @param userName nome da mostrare sul display di A2 (es. "Mario Rossi")
-     * @throws SystemBusyException se il sistema non è IDLE
+     * @throws SystemBusyException se il sistema non è IDLE (anche in WARMUP)
      */
     public SystemState beginMeasurement(long userId, String userName) {
         return begin(id -> SystemState.measuring(id, userId, userName, expiry(props.measurement().timeout())),
-                "misura");
+                "misura", false);
+    }
+
+    /** Presenza di A2: aggiorna il riscaldamento (BACKEND_SPECS, presenza). */
+    @EventListener
+    public void onPresenceChanged(DevicePresenceChangedEvent event) {
+        if (event.device() == Device.SENSOR) {
+            updateSensorWarmup(event.presence().online() && Boolean.FALSE.equals(event.presence().ready()));
+        }
+    }
+
+    /**
+     * Il sensore è entrato o uscito dal riscaldamento. A riposo il sistema passa subito tra IDLE e
+     * WARMUP; durante un'operazione il cambio vale alla fine.
+     */
+    public void updateSensorWarmup(boolean warmingUp) {
+        SystemStateChangedEvent event;
+        synchronized (lock) {
+            sensorWarmingUp = warmingUp;
+            SystemState next = resting();
+            if (!state.isResting() || state.equals(next)) {
+                return;
+            }
+            SystemState previous = state;
+            state = next;
+            event = new SystemStateChangedEvent(previous, state, Reason.SENSOR);
+        }
+        log.info("[STATE] {} → {} (sensore {})", event.previous().phase(), event.current().phase(),
+                warmingUp ? "in riscaldamento" : "pronto");
+        events.publishEvent(event);
     }
 
     /**
@@ -101,10 +140,10 @@ public class SystemStateService {
 
     // ---- Transizioni ----
 
-    private SystemState begin(Function<UUID, SystemState> next, String operation) {
+    private SystemState begin(Function<UUID, SystemState> next, String operation, boolean allowedInWarmup) {
         SystemStateChangedEvent event;
         synchronized (lock) {
-            if (!state.isIdle()) {
+            if (!state.isIdle() && !(allowedInWarmup && state.phase() == Phase.WARMUP)) {
                 throw new SystemBusyException(busyMessage(state.phase(), operation));
             }
             UUID requestId = UUID.randomUUID();
@@ -132,10 +171,11 @@ public class SystemStateService {
                 timeout = null;
             }
             SystemState previous = state;
-            state = SystemState.idle();
+            state = resting();
             event = new SystemStateChangedEvent(previous, state, reason);
         }
-        log.info("[STATE] {} → IDLE ({}, richiesta {})", event.previous().phase(), reason, requestId);
+        log.info("[STATE] {} → {} ({}, richiesta {})", event.previous().phase(), event.current().phase(),
+                reason, requestId);
         events.publishEvent(event);
         return true;
     }
@@ -149,6 +189,11 @@ public class SystemStateService {
         }
     }
 
+    /** Stato a riposo corrente: da chiamare sotto {@link #lock}. */
+    private SystemState resting() {
+        return sensorWarmingUp ? SystemState.warmup() : SystemState.idle();
+    }
+
     private Instant expiry(Duration timeout) {
         return clock.instant().plus(timeout);
     }
@@ -157,6 +202,7 @@ public class SystemStateService {
         String current = switch (phase) {
             case SIGNUP -> "è in corso una registrazione";
             case MEASURING -> "è in corso una misura";
+            case WARMUP -> "il sensore è in riscaldamento";
             case IDLE -> "il sistema è occupato";
         };
         return "Impossibile avviare la " + operation + ": " + current;

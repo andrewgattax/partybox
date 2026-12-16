@@ -63,7 +63,7 @@ class WebSocketIntegrationTests {
     @AfterEach
     void tearDown() throws Exception {
         var state = stateService.current();
-        if (!state.isIdle()) {
+        if (!state.isResting()) {
             stateService.cancel(state.requestId());
         }
         for (WebSocketSession s : sessions) {

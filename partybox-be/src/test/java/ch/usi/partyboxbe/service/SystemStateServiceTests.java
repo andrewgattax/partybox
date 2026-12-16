@@ -9,10 +9,13 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 import ch.usi.partyboxbe.config.PartyboxProperties;
+import ch.usi.partyboxbe.dto.api.DevicePresenceDto;
+import ch.usi.partyboxbe.event.DevicePresenceChangedEvent;
 import ch.usi.partyboxbe.event.SystemStateChangedEvent;
 import ch.usi.partyboxbe.event.SystemStateChangedEvent.Reason;
 import ch.usi.partyboxbe.exception.StaleRequestException;
 import ch.usi.partyboxbe.exception.SystemBusyException;
+import ch.usi.partyboxbe.model.Device;
 import ch.usi.partyboxbe.model.Phase;
 import ch.usi.partyboxbe.model.SystemState;
 import java.time.Clock;
@@ -169,6 +172,80 @@ class SystemStateServiceTests {
 
         assertThat(service.current()).isEqualTo(second);
         assertThat(events).hasSize(eventsBefore);
+    }
+
+    @Test
+    void sensorWarmupSwitchesBetweenIdleAndWarmup() {
+        service.updateSensorWarmup(true);
+        assertThat(service.current()).isEqualTo(SystemState.warmup());
+        assertThat(lastEvent()).isEqualTo(
+                new SystemStateChangedEvent(SystemState.idle(), SystemState.warmup(), Reason.SENSOR));
+
+        service.updateSensorWarmup(true); // nessun cambio, nessun evento
+        assertThat(events).hasSize(1);
+
+        service.updateSensorWarmup(false);
+        assertThat(service.current()).isEqualTo(SystemState.idle());
+        assertThat(lastEvent()).isEqualTo(
+                new SystemStateChangedEvent(SystemState.warmup(), SystemState.idle(), Reason.SENSOR));
+    }
+
+    @Test
+    void signupIsAllowedDuringWarmupAndReturnsToWarmup() {
+        service.updateSensorWarmup(true);
+
+        SystemState signup = service.beginSignup("Mario Rossi");
+        assertThat(lastEvent()).isEqualTo(new SystemStateChangedEvent(SystemState.warmup(), signup, Reason.STARTED));
+
+        service.complete(signup.requestId());
+        assertThat(service.current()).isEqualTo(SystemState.warmup());
+    }
+
+    @Test
+    void measurementIsRefusedDuringWarmup() {
+        service.updateSensorWarmup(true);
+
+        assertThatThrownBy(() -> service.beginMeasurement(42, "Mario Rossi"))
+                .isInstanceOf(SystemBusyException.class)
+                .hasMessageContaining("riscaldamento");
+        assertThat(service.current()).isEqualTo(SystemState.warmup());
+    }
+
+    @Test
+    void warmupChangeDuringOperationAppliesAtTheEnd() {
+        SystemState signup = service.beginSignup("Mario Rossi");
+        int eventsBefore = events.size();
+
+        service.updateSensorWarmup(true);
+        assertThat(service.current()).isEqualTo(signup);
+        assertThat(events).hasSize(eventsBefore);
+
+        scheduled.getFirst().task().run(); // scade
+        assertThat(service.current()).isEqualTo(SystemState.warmup());
+
+        SystemState second = service.beginSignup("Luigi Verdi");
+        service.updateSensorWarmup(false); // il sensore finisce di scaldarsi durante la registrazione
+        service.cancel(second.requestId());
+        assertThat(service.current()).isEqualTo(SystemState.idle());
+    }
+
+    @Test
+    void presenceEventsOfTheSensorDriveTheWarmup() {
+        Instant since = NOW;
+        service.onPresenceChanged(new DevicePresenceChangedEvent(Device.SENSOR, new DevicePresenceDto(true, false, since)));
+        assertThat(service.current()).isEqualTo(SystemState.warmup());
+
+        // A1 non conta
+        service.onPresenceChanged(new DevicePresenceChangedEvent(Device.NFC, new DevicePresenceDto(false, null, since)));
+        assertThat(service.current()).isEqualTo(SystemState.warmup());
+
+        // offline non è riscaldamento
+        service.onPresenceChanged(new DevicePresenceChangedEvent(Device.SENSOR, new DevicePresenceDto(false, null, since)));
+        assertThat(service.current()).isEqualTo(SystemState.idle());
+
+        service.onPresenceChanged(new DevicePresenceChangedEvent(Device.SENSOR, new DevicePresenceDto(true, false, since)));
+        service.onPresenceChanged(new DevicePresenceChangedEvent(Device.SENSOR, new DevicePresenceDto(true, true, since)));
+        assertThat(service.current()).isEqualTo(SystemState.idle());
     }
 
     @Test

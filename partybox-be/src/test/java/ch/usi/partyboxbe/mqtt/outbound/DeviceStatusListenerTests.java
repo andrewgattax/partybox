@@ -58,6 +58,16 @@ class DeviceStatusListenerTests {
     }
 
     @Test
+    void warmupLooksIdleToBothDevices() {
+        when(stateService.current()).thenReturn(SystemState.warmup());
+
+        listener.publishCurrentState();
+
+        verify(publisher).publishNfcStatus(NfcStatusMessage.idle());
+        verify(publisher).publishSensorStatus(SensorStatusMessage.idle());
+    }
+
+    @Test
     void signupLightsReaderWithCountdownRoundedUpAndName() {
         when(stateService.current()).thenReturn(SystemState.signup(REQUEST_ID, "Mario Rossi", NOW.plusMillis(29_400)));
 

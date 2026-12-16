@@ -71,7 +71,7 @@ class SignupFlowIntegrationTests {
     @AfterEach
     void tearDown() throws Exception {
         var state = stateService.current();
-        if (!state.isIdle()) {
+        if (!state.isResting()) {
             stateService.cancel(state.requestId());
         }
         for (String uid : createdUids) {
@@ -98,7 +98,7 @@ class SignupFlowIntegrationTests {
             assertThat(stream.isClosedByServer()).isTrue();
         }
         assertThat(feedback.poll(5, TimeUnit.SECONDS)).isEqualTo("{\"result\":\"REGISTERED\",\"name\":\"Mario Rossi\"}");
-        assertThat(stateService.current().isIdle()).isTrue();
+        assertThat(stateService.current().isResting()).isTrue();
     }
 
     @Test
@@ -126,7 +126,7 @@ class SignupFlowIntegrationTests {
             assertThat(expired.name()).isEqualTo("expired");
             assertThat(expired.data()).contains(requestId);
         }
-        assertThat(stateService.current().isIdle()).isTrue();
+        assertThat(stateService.current().isResting()).isTrue();
         assertThat(feedback.poll(5, TimeUnit.SECONDS)).isEqualTo("{\"result\":\"ERROR\",\"reason\":\"expired\"}");
     }
 
@@ -156,7 +156,7 @@ class SignupFlowIntegrationTests {
 
             assertThat(cancel.statusCode()).isEqualTo(204);
             // subito, senza aspettare heartbeat o timeout
-            assertThat(stateService.current().isIdle()).isTrue();
+            assertThat(stateService.current().isResting()).isTrue();
             SseEvent cancelled = stream.next();
             assertThat(cancelled.name()).isEqualTo("cancelled");
             assertThat(cancelled.data()).contains(requestId);
@@ -170,15 +170,15 @@ class SignupFlowIntegrationTests {
     void closingTheStreamCancelsTheSignup() throws Exception {
         SseStream stream = openSignup("Mario", "Rossi");
         stream.next();
-        assertThat(stateService.current().isIdle()).isFalse();
+        assertThat(stateService.current().isResting()).isFalse();
 
         stream.close(); // il FE chiude la pagina
 
         // il server se ne accorge al prossimo heartbeat (300ms nei test)
-        for (int i = 0; i < 25 && !stateService.current().isIdle(); i++) {
+        for (int i = 0; i < 25 && !stateService.current().isResting(); i++) {
             Thread.sleep(100);
         }
-        assertThat(stateService.current().isIdle()).as("signup annullato dopo la chiusura del client").isTrue();
+        assertThat(stateService.current().isResting()).as("signup annullato dopo la chiusura del client").isTrue();
     }
 
     // ---- Helper ----

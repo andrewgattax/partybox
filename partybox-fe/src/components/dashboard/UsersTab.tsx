@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { deleteAllMeasurements, deleteAllUsers, deleteUser, errorMessage, listUsers, updateUser } from '../../api/admin'
-import type { UserSummary } from '../../api/types'
+import { isResting, type UserSummary } from '../../api/types'
 import { mgL } from '../../format'
 import type { LiveFeed } from '../../hooks/useLiveFeed'
 import { ConfirmButton } from './ConfirmButton'
@@ -55,7 +55,7 @@ export function UsersTab({ feed }: { feed: LiveFeed }) {
     [subscribe, reload],
   )
 
-  const busy = feed.status != null && feed.status.state !== 'IDLE'
+  const busy = feed.status != null && !isResting(feed.status.state)
   const busyReason = busy
     ? feed.status?.state === 'SIGNUP'
       ? 'Non disponibile durante una registrazione'

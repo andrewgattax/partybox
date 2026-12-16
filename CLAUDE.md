@@ -55,10 +55,13 @@ La storia dei vecchi repo separati è conservata sotto ogni sottocartella (`git 
   - **Mai il backend in Docker insieme a `./mvnw spring-boot:run` o `./mvnw test`**: riceverebbero gli
     stessi messaggi MQTT e la 8080 sarebbe occupata. Prima: `docker compose stop backend` (dalla radice).
   - **Stato**: tutti i capitoli di BACKEND_SPECS.md implementati (misura, signup SSE, WebSocket,
-    leaderboard, health, gestione utenti). Endpoint: `POST /api/signup` (SSE), `GET /api/leaderboard`,
+    leaderboard, health, gestione utenti, fase `WARMUP`). Endpoint: `POST /api/signup` (SSE), `GET /api/leaderboard`,
     `GET /api/status`, `GET /api/devices`, `GET /api/activity`, `GET|PATCH|DELETE /api/users[/{id}]`, `GET|PATCH /api/settings`,
     `DELETE /api/measurements`, `ws://…/ws`, `GET /actuator/health`. Gli endpoint di gestione non hanno
-    autenticazione (rete locale) e rifiutano le eliminazioni con 409 se il sistema non è IDLE.
+    autenticazione (rete locale) e rifiutano le eliminazioni con 409 durante signup o misura.
+  - **Fasi**: `IDLE`, `WARMUP`, `SIGNUP`, `MEASURING` (`model/Phase`). `WARMUP` = A2 online con `ready: false`:
+    solo registrazioni, login rifiutati con `sensor_not_ready`; `IDLE` e `WARMUP` sono "a riposo"
+    (`SystemState.isResting()`), a fine operazione si torna a quello che vale. Verso gli Arduino `WARMUP` è `IDLE`.
   - **DB**: schema generato da Hibernate (`ddl-auto: update`) dalle entity in `model/` (`User` → `users`,
     `Measurement` → `measurements`). Repository in `repository/`.
   - **Classifica**: per utente conta l'**ultima** misura, non la migliore (chi ha smaltito scende); campi
@@ -89,7 +92,7 @@ La storia dei vecchi repo separati è conservata sotto ogni sottocartella (`git 
       misure e registrazioni con conferma a doppio click) — portatile dell'operatore, stesso stile del tabellone in versione contenuta (viola, Poppins,
       celle inclinate con gradino, oro; `styles/dashboard.css`, sfondi inclinati via `::before`): pannello grande "Stato del sistema"
       colorato come il LED (verde pronto, blu registrazione, giallo misura), interruttore "Annuncio TV" (`TakeoverPanel`), registrazione utenti, monitor
-      degli Arduino (presenza, stato comandato, LED teorico, ultimo evento), log registrazioni (con UID della card) e misure
+      degli Arduino (presenza, stato comandato, LED teorico, ultimo evento; "Riscaldamento" viola quando il BE è in `WARMUP`), log registrazioni (con UID della card) e misure
       (storico da `GET /api/activity` + eventi live, `hooks/useActivity.ts`), classifica compatta come mini tabellone.
   - `/presentation` — sfondo statico per presentare il progetto (`pages/PresentationPage.tsx`, `styles/presentation.css`):
     titolo PARTYBOX in oro nello stile del tabellone, nomi degli autori, animazioni in loop (fasce, bollicine,

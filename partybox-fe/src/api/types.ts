@@ -1,6 +1,12 @@
 // Contratti BE → FE (PROJECT_SPECS.md §5b–5d). Tutti i JSON sono snake_case.
 
-export type Phase = 'IDLE' | 'SIGNUP' | 'MEASURING'
+/** `IDLE` e `WARMUP` sono a riposo: in `WARMUP` (sensore in riscaldamento) si accettano solo registrazioni. */
+export type Phase = 'IDLE' | 'WARMUP' | 'SIGNUP' | 'MEASURING'
+
+/** `true` se non c'è nessuna operazione in corso: si può registrare e modificare i dati. */
+export function isResting(phase: Phase | undefined): boolean {
+  return phase === 'IDLE' || phase === 'WARMUP'
+}
 
 export interface LeaderboardEntry {
   rank: number
