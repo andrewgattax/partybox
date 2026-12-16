@@ -1,5 +1,6 @@
-import type { CSSProperties } from 'react'
+import { useEffect, type CSSProperties } from 'react'
 import { useIsFullscreen } from '../hooks/useFullscreen'
+import { navigate } from '../router'
 import '@fontsource/poppins/600.css'
 import '@fontsource/poppins/800.css'
 import '../styles/presentation.css'
@@ -17,10 +18,19 @@ const BUBBLES = Array.from({ length: 22 }, (_, i) => ({
 
 /**
  * Sfondo per la presentazione del progetto: titolo PARTYBOX nello stile del tabellone, con poche
- * animazioni in loop. Tasto F per lo schermo intero (gestito per tutto il sito in App).
+ * animazioni in loop. Tasto F per lo schermo intero (gestito per tutto il sito in App), tasto D per passare
+ * subito alla dashboard: la navigazione è interna (niente ricaricamento), quindi lo schermo intero resta.
  */
 export function PresentationPage() {
   const fullscreen = useIsFullscreen()
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() === 'd' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) navigate('/dashboard')
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   return (
     <div className={`pres${fullscreen ? ' is-fullscreen' : ''}`}>

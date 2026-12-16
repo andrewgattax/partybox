@@ -23,7 +23,7 @@ docker compose up -d --build --wait
 
 - Classifica (TV): http://localhost:5173/leaderboard — tasto `T` per provare l'annuncio del nuovo primo
 - Dashboard (operatore): http://localhost:5173/dashboard
-- Presentazione: http://localhost:5173/presentation
+- Presentazione: http://localhost:5173/presentation — tasto `D` per passare alla dashboard
 - Su ogni pagina il tasto `F` mette o toglie lo schermo intero
 - Backend: http://localhost:8080 (`/actuator/health`)
 - Broker MQTT: `localhost:1883` · MySQL: `localhost:3306`
