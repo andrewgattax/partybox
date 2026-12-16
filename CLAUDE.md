@@ -53,7 +53,7 @@ La storia dei vecchi repo separati è conservata sotto ogni sottocartella (`git 
     stessi messaggi MQTT e la 8080 sarebbe occupata. Prima: `docker compose stop backend` (dalla radice).
   - **Stato**: tutti i capitoli di BACKEND_SPECS.md implementati (misura, signup SSE, WebSocket,
     leaderboard, health, gestione utenti). Endpoint: `POST /api/signup` (SSE), `GET /api/leaderboard`,
-    `GET /api/status`, `GET /api/devices`, `GET /api/activity`, `GET|PATCH|DELETE /api/users[/{id}]`,
+    `GET /api/status`, `GET /api/devices`, `GET /api/activity`, `GET|PATCH|DELETE /api/users[/{id}]`, `GET|PATCH /api/settings`,
     `DELETE /api/measurements`, `ws://…/ws`, `GET /actuator/health`. Gli endpoint di gestione non hanno
     autenticazione (rete locale) e rifiutano le eliminazioni con 409 se il sistema non è IDLE.
   - **DB**: schema generato da Hibernate (`ddl-auto: update`) dalle entity in `model/` (`User` → `users`,
@@ -75,7 +75,8 @@ La storia dei vecchi repo separati è conservata sotto ogni sottocartella (`git 
       posizione ("01") | giocatore | mg/l (unità solo nell'intestazione); posti senza misura con "—". Solo lo score in mg/l (niente
       percentuale). `FitText` rimpicciolisce un nome solo se altrimenti verrebbe tagliato. Primi tre con casella
       della posizione in oro/argento/bronzo, banda metallica sul nome, score in metallo e shimmer periodico. La
-      barra 0–100 per ora non è mostrata (`components/leaderboard/Meter.tsx` e stili `.lb__meter*` pronti). Animazioni FLIP sui cambi di posizione. Quando cambia il primo parte l'annuncio a tutto
+      barra 0–100 per ora non è mostrata (`components/leaderboard/Meter.tsx` e stili `.lb__meter*` pronti). Animazioni FLIP sui cambi di posizione. Quando qualcuno spodesta il primo (non per il primo ingresso in classifica vuota) e l'annuncio è attivato
+      dalla dashboard (`takeover_enabled`, `GET|PATCH /api/settings` + WS `settings`, spento all'avvio del BE) parte l'annuncio a tutto
       schermo "TOP DESIGNATED DRIVER" (`components/leaderboard/TopTakeover.tsx`, ~11 s), nello stesso stile del
       tabellone (viola, Poppins, celle inclinate, oro), con l'audio `public/designateddriver.mp3`
       (`components/leaderboard/takeoverSound.ts`: finché il browser blocca l'autoplay la pagina chiede un click o
@@ -84,7 +85,7 @@ La storia dei vecchi repo separati è conservata sotto ogni sottocartella (`git 
     - `/dashboard` (tab Monitor) e `/dashboard/users` (tab Utenti: UID della card, ricerca anche per card, modifica ed eliminazione utenti, reset di
       misure e registrazioni con conferma a doppio click) — portatile dell'operatore, stesso stile del tabellone in versione contenuta (viola, Poppins,
       celle inclinate con gradino, oro; `styles/dashboard.css`, sfondi inclinati via `::before`): pannello grande "Stato del sistema"
-      colorato come il LED (verde pronto, blu registrazione, giallo misura), registrazione utenti, monitor
+      colorato come il LED (verde pronto, blu registrazione, giallo misura), interruttore "Annuncio TV" (`TakeoverPanel`), registrazione utenti, monitor
       degli Arduino (presenza, stato comandato, LED teorico, ultimo evento), log registrazioni (con UID della card) e misure
       (storico da `GET /api/activity` + eventi live, `hooks/useActivity.ts`), classifica compatta come mini tabellone.
   - In Docker: `Dockerfile` (build Vite + nginx, `VITE_API_URL` come build arg) e `nginx.conf` (fallback SPA).

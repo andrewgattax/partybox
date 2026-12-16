@@ -8,6 +8,10 @@ import ch.usi.partyboxbe.dto.UserDto;
 import ch.usi.partyboxbe.dto.api.LeaderboardDto;
 import ch.usi.partyboxbe.dto.api.DevicePresenceDto;
 import ch.usi.partyboxbe.dto.api.DevicesDto;
+import ch.usi.partyboxbe.dto.api.SettingsDto;
+import ch.usi.partyboxbe.dto.ws.WsMessage.WsSettings;
+import ch.usi.partyboxbe.event.SettingsChangedEvent;
+import ch.usi.partyboxbe.service.SettingsService;
 import ch.usi.partyboxbe.dto.ws.WsMessage.WsCardUnknown;
 import ch.usi.partyboxbe.dto.ws.WsMessage.WsDevices;
 import ch.usi.partyboxbe.dto.ws.WsMessage.WsUserRegistered;
@@ -48,6 +52,7 @@ class WebSocketEventListenerTests {
     @Mock SystemStateService stateService;
     @Mock LeaderboardService leaderboardService;
     @Mock DevicePresenceService presenceService;
+    @Mock SettingsService settingsService;
     @InjectMocks WebSocketEventListener listener;
 
     @Test
@@ -109,5 +114,14 @@ class WebSocketEventListenerTests {
         listener.onUnknownCard(new UnknownCardScannedEvent("04A1B2C3"));
 
         verify(registry).broadcast(new WsCardUnknown("04A1B2C3"));
+    }
+
+    @Test
+    void settingsChangeBroadcastsCurrentSettings() {
+        when(settingsService.current()).thenReturn(new SettingsDto(true));
+
+        listener.onSettingsChanged(new SettingsChangedEvent(new SettingsDto(false)));
+
+        verify(registry).broadcast(new WsSettings(true));
     }
 }

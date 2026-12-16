@@ -2,9 +2,11 @@ package ch.usi.partyboxbe.websocket;
 
 import ch.usi.partyboxbe.dto.ws.WsMessage.WsDevices;
 import ch.usi.partyboxbe.dto.ws.WsMessage.WsLeaderboard;
+import ch.usi.partyboxbe.dto.ws.WsMessage.WsSettings;
 import ch.usi.partyboxbe.dto.ws.WsMessage.WsStatus;
 import ch.usi.partyboxbe.service.DevicePresenceService;
 import ch.usi.partyboxbe.service.LeaderboardService;
+import ch.usi.partyboxbe.service.SettingsService;
 import ch.usi.partyboxbe.service.SystemStateService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -16,7 +18,7 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
 
 /**
  * Endpoint {@code /ws} (canale solo server → client). Alla connessione manda lo snapshot di
- * leaderboard, status e devices; gli aggiornamenti arrivano da {@link WebSocketEventListener}.
+ * leaderboard, status, devices e settings; gli aggiornamenti arrivano da {@link WebSocketEventListener}.
  */
 @Slf4j
 @Component
@@ -27,6 +29,7 @@ public class LeaderboardWebSocketHandler extends TextWebSocketHandler {
     private final LeaderboardService leaderboardService;
     private final SystemStateService stateService;
     private final DevicePresenceService presenceService;
+    private final SettingsService settingsService;
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
@@ -34,6 +37,7 @@ public class LeaderboardWebSocketHandler extends TextWebSocketHandler {
         registry.send(session, WsLeaderboard.from(leaderboardService.getLeaderboard()));
         registry.send(session, WsStatus.from(stateService.current()));
         registry.send(session, WsDevices.from(presenceService.snapshot()));
+        registry.send(session, WsSettings.from(settingsService.current()));
     }
 
     @Override

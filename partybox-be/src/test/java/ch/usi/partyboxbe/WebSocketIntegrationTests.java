@@ -76,13 +76,13 @@ class WebSocketIntegrationTests {
     }
 
     @Test
-    void newClientGetsLeaderboardStatusAndDevicesSnapshot() throws Exception {
+    void newClientGetsLeaderboardStatusDevicesAndSettingsSnapshot() throws Exception {
         Client client = connect();
 
         List<String> types = List.of(client.next().get("type").toString(), client.next().get("type").toString(),
-                client.next().get("type").toString());
+                client.next().get("type").toString(), client.next().get("type").toString());
 
-        assertThat(types).containsExactlyInAnyOrder("leaderboard", "status", "devices");
+        assertThat(types).containsExactlyInAnyOrder("leaderboard", "status", "devices", "settings");
     }
 
     @Test
@@ -194,6 +194,7 @@ class WebSocketIntegrationTests {
             next(); // leaderboard
             next(); // status
             next(); // devices
+            next(); // settings
         }
     }
 }

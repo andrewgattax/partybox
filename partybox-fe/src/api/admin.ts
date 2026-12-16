@@ -1,6 +1,6 @@
 import { API_URL } from '../config'
 import { ProblemError, readProblem } from './signup'
-import type { Registration, UserSummary } from './types'
+import type { Registration, Settings, UserSummary } from './types'
 
 /** Chiamata REST: errori del BE come `ProblemError` (application/problem+json). */
 async function call(path: string, init?: RequestInit): Promise<Response> {
@@ -34,6 +34,16 @@ export async function deleteAllUsers(): Promise<void> {
 /** Elimina tutte le misure (gli utenti restano). */
 export async function deleteAllMeasurements(): Promise<void> {
   await call('/api/measurements', { method: 'DELETE' })
+}
+
+/** Attiva o disattiva l'annuncio del nuovo primo sul TV (arriva a tutti anche via WS `settings`). */
+export async function setTakeoverEnabled(enabled: boolean): Promise<Settings> {
+  const res = await call('/api/settings', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ takeover_enabled: enabled }),
+  })
+  return res.json() as Promise<Settings>
 }
 
 /** Messaggio leggibile da un errore di chiamata. */

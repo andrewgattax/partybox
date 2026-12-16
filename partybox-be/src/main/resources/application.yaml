@@ -52,6 +52,9 @@ partybox:
     status-refresh: 5s
   measurement:
     timeout: 30s
+  takeover:
+    # annuncio del nuovo primo sul TV all'avvio del BE; poi si cambia dalla dashboard (PATCH /api/settings)
+    enabled: false
   cors:
     # frontend da qualsiasi host della rete, purché sulla porta 5173 (dev server o container)
     allowed-origin-patterns:

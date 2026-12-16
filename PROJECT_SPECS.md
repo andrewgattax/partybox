@@ -348,6 +348,8 @@ dell'operatore. `card_uid` (UID della card NFC, esadecimale maiuscolo) esce dal 
 dashboard: lista utenti, log registrazioni e `user_registered`. Le eliminazioni sono rifiutate con `409` (`system_busy`) durante una misura o un
 signup. Dopo ogni modifica il BE manda via WebSocket la `leaderboard` aggiornata e `data_changed`.
 | `GET` | `/api/activity?limit=20` | — | `200` `{"registrations": [{"user_id", "first_name", "last_name", "card_uid", "registered_at"}], "measurements": [{"measurement_id", "user_id", "first_name", "last_name", "value_mv", "mg_l", "percent", "measured_at"}]}`, più recenti prima; `limit` 1–100 (default 20) |
+| `GET` | `/api/settings` | — | `200` `{"takeover_enabled": false}` |
+| `PATCH` | `/api/settings` | `{"takeover_enabled": true}` | `200` impostazioni aggiornate (anche via WS `settings` a tutti) · `400` valore mancante |
 | `GET` | `/actuator/health` | — | `200` / `503` `{"status": "UP" \| "DOWN", "components": {"db": ..., "mqtt": ...}}` (senza dettagli) |
 
 CORS: `/api/**` e `/ws` accettano le origini di `partybox.cors.allowed-origin-patterns`
@@ -402,6 +404,7 @@ campo `type`:
 {"type": "user_registered", "user_id": 43, "first_name": "Luigi", "last_name": "Verdi", "card_uid": "04A1B2C3D4", "registered_at": "..."}
 {"type": "devices", "nfc": {"online": true, "since": "..."}, "sensor": {"online": true, "ready": false, "since": "..."}}
 {"type": "data_changed", "scope": "users" | "measurements"}
+{"type": "settings", "takeover_enabled": false}
 ```
 
 `user_registered` annuncia a tutti i client che un utente si è registrato (per i log
@@ -412,12 +415,17 @@ i client ricaricano liste e log (`GET /api/users`, `GET /api/activity`). Subito 
 `leaderboard` aggiornata. Un cambio del primo dovuto a una modifica **non** è un "nuovo primo" (niente
 annuncio sul TV): l'annuncio parte solo se il nuovo primo è chi ha appena fatto una misura.
 
+`settings` porta le impostazioni della serata, cambiate dalla dashboard (`PATCH /api/settings`).
+`takeover_enabled` accende l'annuncio "TOP DESIGNATED DRIVER" sul TV; spento (default all'avvio del BE,
+`partybox.takeover.enabled`), il nuovo primo sale sul tabellone senza annuncio. Anche acceso, l'annuncio
+parte solo se c'era un primo da spodestare: chi entra in una classifica vuota compare e basta.
+
 `devices` arriva a ogni cambio di presenza (4.3); `since` è null finché il BE non ha
 ricevuto nulla da quel dispositivo. `sensor.ready` dice se il sensore ha finito il
 riscaldamento; assente finché A2 non l'ha dichiarato.
 
-Alla connessione il BE invia subito lo snapshot `leaderboard`, lo `status` e i
-`devices` correnti.
+Alla connessione il BE invia subito lo snapshot `leaderboard`, lo `status`, i
+`devices` e i `settings` correnti.
 
 Ordine dei messaggi per una misura riuscita: `status` (MEASURING),
 `measure_started`, `status` (IDLE), `measure_result`, `leaderboard`. Il WebSocket serve per leaderboard e stato globale. Gli esiti del

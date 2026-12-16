@@ -8,10 +8,12 @@ import ch.usi.partyboxbe.dto.ws.WsMessage.WsLeaderboard;
 import ch.usi.partyboxbe.dto.ws.WsMessage.WsMeasureFailed;
 import ch.usi.partyboxbe.dto.ws.WsMessage.WsMeasureResult;
 import ch.usi.partyboxbe.dto.ws.WsMessage.WsMeasureStarted;
+import ch.usi.partyboxbe.dto.ws.WsMessage.WsSettings;
 import ch.usi.partyboxbe.dto.ws.WsMessage.WsStatus;
 import ch.usi.partyboxbe.event.DataChangedEvent;
 import ch.usi.partyboxbe.event.DevicePresenceChangedEvent;
 import ch.usi.partyboxbe.event.MeasurementCompletedEvent;
+import ch.usi.partyboxbe.event.SettingsChangedEvent;
 import ch.usi.partyboxbe.event.SignupCompletedEvent;
 import ch.usi.partyboxbe.event.MeasurementFailedEvent;
 import ch.usi.partyboxbe.event.MeasurementStartedEvent;
@@ -19,6 +21,7 @@ import ch.usi.partyboxbe.event.SystemStateChangedEvent;
 import ch.usi.partyboxbe.event.UnknownCardScannedEvent;
 import ch.usi.partyboxbe.service.DevicePresenceService;
 import ch.usi.partyboxbe.service.LeaderboardService;
+import ch.usi.partyboxbe.service.SettingsService;
 import ch.usi.partyboxbe.service.SystemStateService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.event.EventListener;
@@ -38,6 +41,7 @@ public class WebSocketEventListener {
     private final SystemStateService stateService;
     private final LeaderboardService leaderboardService;
     private final DevicePresenceService presenceService;
+    private final SettingsService settingsService;
 
     /**
      * Manda lo stato <em>corrente</em>, letto sotto lock, non quello dell'evento: due transizioni
@@ -87,5 +91,11 @@ public class WebSocketEventListener {
     @EventListener
     public synchronized void onPresenceChanged(DevicePresenceChangedEvent event) {
         registry.broadcast(WsDevices.from(presenceService.snapshot()));
+    }
+
+    /** Impostazioni correnti lette sotto lock, come per lo status. */
+    @EventListener
+    public synchronized void onSettingsChanged(SettingsChangedEvent event) {
+        registry.broadcast(WsSettings.from(settingsService.current()));
     }
 }

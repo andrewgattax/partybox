@@ -81,6 +81,8 @@ class WsMessageTests {
     void dataChanged() {
         assertThat(writer.writeValueAsString(new WsMessage.WsDataChanged(ch.usi.partyboxbe.event.DataChangedEvent.Scope.MEASUREMENTS)))
                 .isEqualTo("{\"type\":\"data_changed\",\"scope\":\"measurements\"}");
+        assertThat(writer.writeValueAsString(new WsMessage.WsSettings(true)))
+                .isEqualTo("{\"type\":\"settings\",\"takeover_enabled\":true}");
     }
 
     @Test

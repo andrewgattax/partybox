@@ -5,6 +5,7 @@ import ch.usi.partyboxbe.dto.api.DevicePresenceDto;
 import ch.usi.partyboxbe.dto.api.DevicesDto;
 import ch.usi.partyboxbe.dto.api.LeaderboardDto;
 import ch.usi.partyboxbe.dto.api.LeaderboardEntryDto;
+import ch.usi.partyboxbe.dto.api.SettingsDto;
 import ch.usi.partyboxbe.event.DataChangedEvent;
 import ch.usi.partyboxbe.event.MeasurementFailedEvent;
 import ch.usi.partyboxbe.model.AlcoholScale;
@@ -33,6 +34,7 @@ import java.util.List;
     @JsonSubTypes.Type(WsMessage.WsUserRegistered.class),
     @JsonSubTypes.Type(WsMessage.WsDevices.class),
     @JsonSubTypes.Type(WsMessage.WsDataChanged.class),
+    @JsonSubTypes.Type(WsMessage.WsSettings.class),
 })
 public sealed interface WsMessage {
 
@@ -94,6 +96,14 @@ public sealed interface WsMessage {
     record WsDevices(DevicePresenceDto nfc, DevicePresenceDto sensor) implements WsMessage {
         public static WsDevices from(DevicesDto devices) {
             return new WsDevices(devices.nfc(), devices.sensor());
+        }
+    }
+
+    /** Impostazioni della serata (annuncio del nuovo primo sul TV attivo o no). */
+    @JsonTypeName("settings")
+    record WsSettings(boolean takeoverEnabled) implements WsMessage {
+        public static WsSettings from(SettingsDto settings) {
+            return new WsSettings(settings.takeoverEnabled());
         }
     }
 }

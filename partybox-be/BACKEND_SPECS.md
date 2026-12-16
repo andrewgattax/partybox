@@ -24,6 +24,7 @@ alla volta. Ogni capitolo è autonomo, compila, ha i suoi test e lascia il backe
 | 9 | Rifiniture (CORS, health, logging) | ✅ fatto |
 | 10 | Dashboard: presenza Arduino, storico, eventi per i log | ✅ fatto |
 | 11 | Gestione utenti e reset dalla dashboard | ✅ fatto |
+| 12 | Impostazioni della serata (annuncio TV) | ✅ fatto |
 
 ---
 
@@ -652,6 +653,22 @@ Per il tab Utenti della dashboard (PROJECT_SPECS §5b, §5d).
 **Test**: `AdminServiceTests` (rifiuto se occupato, ordine delle eliminazioni, eventi), `AdminControllerTests`,
 query in `RepositoryTests`, JSON di `data_changed` in `WsMessageTests`.
 
+## Capitolo 12 — Impostazioni della serata ✅
+
+Interruttore dell'annuncio "TOP DESIGNATED DRIVER" sul TV, che l'operatore accende a un certo punto della
+festa (PROJECT_SPECS §5b, §5d). TV e dashboard sono su macchine diverse: lo stato vive nel BE.
+
+- **`service/SettingsService`**: `takeover_enabled` solo in memoria, default `partybox.takeover.enabled`
+  (`false`): dopo un riavvio del BE torna al default. `SettingsChangedEvent` solo se il valore cambia.
+- **`controller/SettingsController`**: `GET /api/settings`, `PATCH /api/settings` (`SettingsUpdateRequest`,
+  `takeover_enabled` obbligatorio) → `SettingsDto`.
+- **WebSocket**: `settings` nello snapshot alla connessione (ora quattro messaggi) e a ogni cambio.
+- Il FE decide se far partire l'annuncio: solo se attivo e se il nuovo primo ne ha spodestato un altro
+  (chi entra in una classifica vuota compare e basta).
+
+**Test**: `SettingsServiceTests`, `SettingsControllerTests`, JSON in `WsMessageTests`, listener, snapshot in
+`WebSocketIntegrationTests`.
+
 ---
 
 # Parte C — Riepilogo degli eventi di dominio
@@ -671,5 +688,6 @@ query in `RepositoryTests`, JSON di `data_changed` in `WsMessageTests`.
 | `SignupCompletedEvent` (anche) | `SignupService` | WS `user_registered` (after commit) |
 | `DevicePresenceChangedEvent(device, presence)` | `DevicePresenceService` | WS `devices` |
 | `DataChangedEvent(scope)` | `AdminService` | WS `leaderboard` + `data_changed` (after commit) |
+| `SettingsChangedEvent(settings)` | `SettingsService` | WS `settings` |
 
 Gli eventi sono `record` in `event/` e contengono DTO (`UserDto`), mai entity.

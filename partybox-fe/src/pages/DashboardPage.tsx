@@ -3,6 +3,7 @@ import { MeasurementsLog, RegistrationsLog } from '../components/dashboard/Activ
 import { DeviceMonitor } from '../components/dashboard/DeviceMonitor'
 import { MiniLeaderboard } from '../components/dashboard/MiniLeaderboard'
 import { SystemStatePanel } from '../components/dashboard/SystemStatePanel'
+import { TakeoverPanel } from '../components/dashboard/TakeoverPanel'
 import { UsersTab } from '../components/dashboard/UsersTab'
 import { SignupPanel } from '../components/SignupPanel'
 import { useActivity } from '../hooks/useActivity'
@@ -17,7 +18,7 @@ import '../styles/dashboard.css'
 
 /**
  * Postazione dell'operatore, due tab:
- * - Monitor: registrazione card, stato del sistema e degli Arduino, log, classifica compatta
+ * - Monitor: registrazione card, stato del sistema e degli Arduino, annuncio TV, log, classifica compatta
  * - Utenti: modifica ed eliminazione degli utenti, reset
  */
 export function DashboardPage({ feed, tab }: { feed: LiveFeed; tab: 'monitor' | 'users' }) {
@@ -64,6 +65,7 @@ export function DashboardPage({ feed, tab }: { feed: LiveFeed; tab: 'monitor' | 
           </div>
           <div className="dash__col">
             <SystemStatePanel status={feed.status} measuring={feed.measuring} connection={feed.connection} />
+            <TakeoverPanel enabled={feed.connection === 'open' ? feed.takeoverEnabled : null} />
             <MiniLeaderboard entries={feed.entries} highlightUserId={feed.lastResultUserId} />
           </div>
         </main>
