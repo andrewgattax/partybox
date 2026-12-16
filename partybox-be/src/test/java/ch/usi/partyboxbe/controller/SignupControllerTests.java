@@ -15,6 +15,7 @@ import ch.usi.partyboxbe.config.PropertiesConfig;
 import ch.usi.partyboxbe.config.SchedulingConfig;
 import ch.usi.partyboxbe.controller.sse.SignupStreamRegistry;
 import ch.usi.partyboxbe.dto.api.SignupTicket;
+import ch.usi.partyboxbe.exception.ReaderOfflineException;
 import ch.usi.partyboxbe.exception.SystemBusyException;
 import ch.usi.partyboxbe.service.SignupService;
 import java.time.Instant;
@@ -76,6 +77,16 @@ class SignupControllerTests {
                 .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.code").value("system_busy"))
                 .andExpect(jsonPath("$.detail").value(containsString("misura")));
+    }
+
+    @Test
+    void offlineReaderIsConflictWithItsOwnCode() throws Exception {
+        when(signupService.start("Mario", "Rossi")).thenThrow(new ReaderOfflineException());
+
+        mvc.perform(signup("{\"first_name\": \"Mario\", \"last_name\": \"Rossi\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("reader_offline"));
     }
 
     @Test

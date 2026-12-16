@@ -50,7 +50,7 @@ export function DashboardPage({ feed, tab }: { feed: LiveFeed; tab: 'monitor' | 
       ) : (
         <main className="dash__grid">
           <div className="dash__col">
-            <SignupPanel systemState={feed.status?.state} />
+            <SignupPanel systemState={feed.status?.state} readerOffline={feed.devices != null && !feed.devices.nfc.online} />
             <DeviceMonitor
               devices={feed.devices}
               status={feed.status}
@@ -64,7 +64,12 @@ export function DashboardPage({ feed, tab }: { feed: LiveFeed; tab: 'monitor' | 
             <RegistrationsLog items={activity.registrations} />
           </div>
           <div className="dash__col">
-            <SystemStatePanel status={feed.status} measuring={feed.measuring} connection={feed.connection} />
+            <SystemStatePanel
+              status={feed.status}
+              devices={feed.devices}
+              measuring={feed.measuring}
+              connection={feed.connection}
+            />
             <TakeoverPanel enabled={feed.connection === 'open' ? feed.takeoverEnabled : null} />
             <MiniLeaderboard entries={feed.entries} highlightUserId={feed.lastResultUserId} />
           </div>

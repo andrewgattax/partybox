@@ -2,7 +2,10 @@ package ch.usi.partyboxbe;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ch.usi.partyboxbe.model.Device;
+import ch.usi.partyboxbe.model.Phase;
 import ch.usi.partyboxbe.mqtt.MqttProperties;
+import ch.usi.partyboxbe.service.DevicePresenceService;
 import ch.usi.partyboxbe.service.SystemStateService;
 import ch.usi.partyboxbe.service.UserService;
 import java.io.BufferedReader;
@@ -50,6 +53,7 @@ class SignupFlowIntegrationTests {
     @Autowired UserService userService;
     @Autowired JdbcTemplate jdbc;
     @Autowired JsonMapper json;
+    @Autowired DevicePresenceService presenceService;
 
     final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
     final BlockingQueue<String> feedback = new LinkedBlockingQueue<>();
@@ -66,6 +70,9 @@ class SignupFlowIntegrationTests {
         a1.connect(options);
         a1.subscribe(props.topics().nfcFeedback(), 1, (t, m) -> feedback.add(new String(m.getPayload(), StandardCharsets.UTF_8)));
         awaitBackendListening();
+        // Arduino online a prescindere dai retained sul broker: senza A1 il signup è rifiutato
+        presenceService.update(Device.NFC, true, null);
+        presenceService.update(Device.SENSOR, true, true);
     }
 
     @AfterEach
@@ -79,6 +86,21 @@ class SignupFlowIntegrationTests {
         }
         a1.disconnect();
         a1.close();
+    }
+
+    @Test
+    void offlineReaderRefusesSignup() throws Exception {
+        presenceService.update(Device.NFC, false, null);
+        assertThat(stateService.current().phase()).isEqualTo(Phase.OFFLINE);
+
+        HttpResponse<String> response = http.send(signupRequest("Mario", "Rossi"), HttpResponse.BodyHandlers.ofString());
+
+        assertThat(response.statusCode()).isEqualTo(409);
+        assertThat(json.readValue(response.body(), Map.class).get("code")).isEqualTo("reader_offline");
+        assertThat(stateService.current().phase()).isEqualTo(Phase.OFFLINE);
+
+        presenceService.update(Device.NFC, true, null);
+        assertThat(stateService.current().phase()).isEqualTo(Phase.IDLE);
     }
 
     @Test

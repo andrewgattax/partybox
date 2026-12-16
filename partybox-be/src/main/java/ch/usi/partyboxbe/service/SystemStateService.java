@@ -5,6 +5,7 @@ import ch.usi.partyboxbe.config.SchedulingConfig;
 import ch.usi.partyboxbe.event.DevicePresenceChangedEvent;
 import ch.usi.partyboxbe.event.SystemStateChangedEvent;
 import ch.usi.partyboxbe.event.SystemStateChangedEvent.Reason;
+import ch.usi.partyboxbe.exception.ReaderOfflineException;
 import ch.usi.partyboxbe.exception.StaleRequestException;
 import ch.usi.partyboxbe.exception.SystemBusyException;
 import ch.usi.partyboxbe.model.Device;
@@ -31,10 +32,11 @@ import org.springframework.stereotype.Service;
  * {@code requestId}, quindi uno scaduto dopo un {@code complete} non ha effetto.
  * Gli eventi si pubblicano fuori dal lock, così i listener possono richiamare il service.
  *
- * <p>A riposo il sistema è {@code IDLE} oppure {@code WARMUP}, se A2 è online e dichiara
- * {@code ready: false}: passa dall'uno all'altro quando cambia la presenza del sensore, e a fine
- * operazione torna a quello dei due che vale in quel momento. Un cambio di presenza durante una
- * registrazione o una misura conta solo alla fine.
+ * <p>A riposo il sistema è, in ordine di priorità: {@code OFFLINE} se A1 o A2 è offline (o mai
+ * sentito), {@code WARMUP} se A2 è online ma dichiara {@code ready: false}, altrimenti {@code IDLE}.
+ * Passa dall'una all'altra quando cambia la presenza degli Arduino e a fine operazione torna a quella
+ * che vale in quel momento. Un cambio di presenza durante una registrazione o una misura conta solo
+ * alla fine (un riavvio breve dell'Arduino non interrompe nulla, ci pensa il timeout).
  */
 @Slf4j
 @Service
@@ -46,10 +48,13 @@ public class SystemStateService {
     private final ApplicationEventPublisher events;
 
     private final Object lock = new Object();
-    private SystemState state = SystemState.idle();
+    private SystemState state = SystemState.offline();
     private ScheduledFuture<?> timeout;
-    /** A2 online con {@code ready: false}. Offline o mai sentito non è riscaldamento. */
-    private boolean sensorWarmingUp;
+    // presenza degli Arduino: mai sentito = offline
+    private boolean nfcOnline;
+    private boolean sensorOnline;
+    /** {@code ready} dichiarato da A2 (null se non dichiarato: pronto). */
+    private Boolean sensorReady;
 
     public SystemStateService(
             PartyboxProperties props,
@@ -69,9 +74,11 @@ public class SystemStateService {
     }
 
     /**
-     * IDLE o WARMUP → SIGNUP con un nuovo {@code requestId}: le registrazioni non servono il sensore.
+     * Da una fase a riposo → SIGNUP con un nuovo {@code requestId}. Le registrazioni non servono il
+     * sensore (permesse anche in WARMUP e con A2 offline), ma servono il lettore NFC.
      *
      * @throws SystemBusyException se è in corso un'altra operazione
+     * @throws ReaderOfflineException se A1 è offline
      */
     public SystemState beginSignup(String userName) {
         return begin(id -> SystemState.signup(id, userName, expiry(props.signup().timeout())), "registrazione", true);
@@ -81,39 +88,42 @@ public class SystemStateService {
      * IDLE → MEASURING per l'utente indicato.
      *
      * @param userName nome da mostrare sul display di A2 (es. "Mario Rossi")
-     * @throws SystemBusyException se il sistema non è IDLE (anche in WARMUP)
+     * @throws SystemBusyException se il sistema non è IDLE (anche in WARMUP e OFFLINE)
      */
     public SystemState beginMeasurement(long userId, String userName) {
         return begin(id -> SystemState.measuring(id, userId, userName, expiry(props.measurement().timeout())),
                 "misura", false);
     }
 
-    /** Presenza di A2: aggiorna il riscaldamento (BACKEND_SPECS, presenza). */
+    /** Presenza di un Arduino (PROJECT_SPECS §4.3): decide tra IDLE, WARMUP e OFFLINE. */
     @EventListener
     public void onPresenceChanged(DevicePresenceChangedEvent event) {
-        if (event.device() == Device.SENSOR) {
-            updateSensorWarmup(event.presence().online() && Boolean.FALSE.equals(event.presence().ready()));
-        }
+        updatePresence(event.device(), event.presence().online(), event.presence().ready());
     }
 
     /**
-     * Il sensore è entrato o uscito dal riscaldamento. A riposo il sistema passa subito tra IDLE e
-     * WARMUP; durante un'operazione il cambio vale alla fine.
+     * Aggiorna la presenza di un Arduino ({@code ready} conta solo per il sensore). A riposo il sistema
+     * passa subito alla fase che ne risulta; durante un'operazione il cambio vale alla fine.
      */
-    public void updateSensorWarmup(boolean warmingUp) {
+    public void updatePresence(Device device, boolean online, Boolean ready) {
         SystemStateChangedEvent event;
         synchronized (lock) {
-            sensorWarmingUp = warmingUp;
+            if (device == Device.NFC) {
+                nfcOnline = online;
+            } else {
+                sensorOnline = online;
+                sensorReady = online ? ready : null;
+            }
             SystemState next = resting();
             if (!state.isResting() || state.equals(next)) {
                 return;
             }
             SystemState previous = state;
             state = next;
-            event = new SystemStateChangedEvent(previous, state, Reason.SENSOR);
+            event = new SystemStateChangedEvent(previous, state, Reason.PRESENCE);
         }
-        log.info("[STATE] {} → {} (sensore {})", event.previous().phase(), event.current().phase(),
-                warmingUp ? "in riscaldamento" : "pronto");
+        log.info("[STATE] {} → {} ({} {})", event.previous().phase(), event.current().phase(), device,
+                !online ? "offline" : Boolean.FALSE.equals(ready) ? "in riscaldamento" : "online");
         events.publishEvent(event);
     }
 
@@ -140,11 +150,18 @@ public class SystemStateService {
 
     // ---- Transizioni ----
 
-    private SystemState begin(Function<UUID, SystemState> next, String operation, boolean allowedInWarmup) {
+    /**
+     * @param signup {@code true} per un signup: ammesso da tutte le fasi a riposo purché A1 sia online;
+     *     altrimenti (misura) solo da IDLE
+     */
+    private SystemState begin(Function<UUID, SystemState> next, String operation, boolean signup) {
         SystemStateChangedEvent event;
         synchronized (lock) {
-            if (!state.isIdle() && !(allowedInWarmup && state.phase() == Phase.WARMUP)) {
+            if (signup ? !state.isResting() : !state.isIdle()) {
                 throw new SystemBusyException(busyMessage(state.phase(), operation));
+            }
+            if (signup && !nfcOnline) {
+                throw new ReaderOfflineException();
             }
             UUID requestId = UUID.randomUUID();
             SystemState previous = state;
@@ -191,7 +208,10 @@ public class SystemStateService {
 
     /** Stato a riposo corrente: da chiamare sotto {@link #lock}. */
     private SystemState resting() {
-        return sensorWarmingUp ? SystemState.warmup() : SystemState.idle();
+        if (!nfcOnline || !sensorOnline) {
+            return SystemState.offline();
+        }
+        return Boolean.FALSE.equals(sensorReady) ? SystemState.warmup() : SystemState.idle();
     }
 
     private Instant expiry(Duration timeout) {
@@ -203,6 +223,7 @@ public class SystemStateService {
             case SIGNUP -> "è in corso una registrazione";
             case MEASURING -> "è in corso una misura";
             case WARMUP -> "il sensore è in riscaldamento";
+            case OFFLINE -> "un dispositivo è offline";
             case IDLE -> "il sistema è occupato";
         };
         return "Impossibile avviare la " + operation + ": " + current;

@@ -12,8 +12,14 @@ const FAIL_MESSAGES: Record<string, string> = {
 
 type Field = 'first_name' | 'last_name'
 
-/** Form di registrazione card: POST /api/signup + stream SSE (PROJECT_SPECS §3.2, §5c). */
-export function SignupPanel({ systemState }: { systemState: Phase | undefined }) {
+const READER_OFFLINE = 'Lettore NFC offline: le registrazioni ripartono quando si riconnette.'
+
+/**
+ * Form di registrazione card: POST /api/signup + stream SSE (PROJECT_SPECS §3.2, §5c). Con il lettore NFC
+ * offline il tasto è disabilitato (il BE rifiuterebbe con 409 `reader_offline`); i campi restano
+ * compilabili, così si può preparare la prossima registrazione.
+ */
+export function SignupPanel({ systemState, readerOffline }: { systemState: Phase | undefined; readerOffline: boolean }) {
   const { state, start, cancel, reset } = useSignup()
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
@@ -78,10 +84,15 @@ export function SignupPanel({ systemState }: { systemState: Phase | undefined })
             autoComplete="family-name"
           />
 
-          <Banner state={state} systemState={systemState} />
+          <Banner state={state} systemState={systemState} readerOffline={readerOffline} />
 
           <div className="signup__actions">
-            <button type="submit" className="btn btn--primary" disabled={active}>
+            <button
+              type="submit"
+              className="btn btn--primary"
+              disabled={active || readerOffline}
+              title={readerOffline ? 'Lettore NFC offline' : undefined}
+            >
               {state.phase === 'submitting' ? 'Invio…' : 'Registrati'}
             </button>
             {state.phase === 'submitting' && (
@@ -96,8 +107,20 @@ export function SignupPanel({ systemState }: { systemState: Phase | undefined })
   )
 }
 
-function Banner({ state, systemState }: { state: SignupState; systemState: Phase | undefined }) {
+function Banner(props: { state: SignupState; systemState: Phase | undefined; readerOffline: boolean }) {
+  const { state, systemState, readerOffline } = props
+  // il lettore spento vale più di tutto il resto: senza non si registra
+  if (readerOffline && state.phase !== 'invalid') {
+    return (
+      <p className="banner banner--warn" role="alert">
+        {READER_OFFLINE}
+      </p>
+    )
+  }
   switch (state.phase) {
+    case 'reader_offline':
+      // il lettore è tornato online dopo il rifiuto: l'avviso non serve più
+      return null
     case 'busy':
       // il sistema è tornato libero: l'avviso non serve più
       if (isResting(systemState)) return null

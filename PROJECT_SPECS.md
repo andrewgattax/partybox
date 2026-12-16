@@ -57,10 +57,11 @@ eventualmente REST). Solo il BE accede al DB.
 2. A1 pubblica l'UID della card su MQTT.
 3. **BE** riceve l'UID, cerca l'utente associato (login).
    - card non registrata → nessuna misura, BE notifica il FE (es. "card sconosciuta").
-   - sensore non pronto (A2 dichiarato offline, o presenza con `ready: false`, cioè sistema in
-     `WARMUP`) → nessuna misura, feedback `ERROR` `sensor_not_ready` ad A1 e `measure_failed`
-     (`sensor_not_ready`) al FE.
-     Se il BE non ha mai ricevuto la presenza di A2 (firmware che non la pubblica) la misura parte.
+   - sensore non pronto (A2 offline o mai sentito, cioè sistema in `OFFLINE`, o presenza con
+     `ready: false`, cioè sistema in `WARMUP`) → nessuna misura, feedback `ERROR` `sensor_not_ready`
+     ad A1 e `measure_failed` (`sensor_not_ready`) al FE.
+   - A2 pronto ma A1 risulta offline (scan da un lettore di cui il BE ha perso la presenza) → nessuna
+     misura, feedback `BUSY` ad A1: il sistema non è pronto.
 4. BE passa a `MEASURING`: status `BUSY` ad A1, status `MEASURING` ad A2,
    feedback `OK` (con nome) ad A1. Poi pubblica il comando di misura con `user_id`, nome e
    secondi a disposizione (`expires_in_s`, pari al timeout misura del BE, 30 s).
@@ -82,8 +83,10 @@ eventualmente REST). Solo il BE accede al DB.
 
 1. Il FE chiama `POST /api/signup` con nome e cognome e legge la risposta come
    stream SSE (`fetch` + `ReadableStream`, non `EventSource`, che supporta solo GET).
-2. Il BE verifica di essere a riposo (`IDLE` o `WARMUP`: il riscaldamento del sensore non blocca le registrazioni). Se non lo è risponde subito `409 Conflict`
-   (risposta JSON normale, senza stream).
+2. Il BE verifica di essere a riposo (`IDLE`, `WARMUP` o `OFFLINE`: per registrare non serve il sensore).
+   Se non lo è risponde subito `409 Conflict` `system_busy` (risposta JSON normale, senza stream).
+   Se il lettore NFC (A1) è offline risponde `409 Conflict` `reader_offline`: nessuna card potrebbe
+   essere scansionata (la dashboard disabilita già il tasto).
    Altrimenti crea una richiesta di signup pendente (`request_id`, scadenza),
    risponde `200` con `Content-Type: text/event-stream` e manda subito l'evento
    `waiting`.
@@ -125,15 +128,19 @@ Il dettaglio di ogni scheda (eventi, casi limite, display) è in
 
 | Stato | Significato | Transizioni |
 |-------|-------------|-------------|
-| `IDLE` | Pronto: uno scan su `nfc/scan` avvia una misura | → `SIGNUP` (POST signup), → `MEASURING` (login ok), → `WARMUP` (A2 dichiara `ready: false`) |
-| `WARMUP` | Riscaldamento: A2 è online ma il sensore si sta ancora scaldando. Si accettano **solo nuove registrazioni**; un login riceve `ERROR` `sensor_not_ready` | → `SIGNUP` (POST signup), → `IDLE` (A2 dichiara `ready: true` o va offline) |
-| `SIGNUP` | In attesa dello scan di una card da registrare | → `IDLE` o `WARMUP` (card registrata, errore, timeout o annullamento) |
-| `MEASURING` | Misura in corso su A2 per un utente | → `IDLE` o `WARMUP` (risultato ricevuto o timeout misura, `partybox.measurement.timeout`, 30 s) |
+| `IDLE` | Pronto (A1 e A2 online, sensore caldo): uno scan su `nfc/scan` avvia una misura | → `SIGNUP` (POST signup), → `MEASURING` (login ok), → `WARMUP`/`OFFLINE` (cambio di presenza) |
+| `WARMUP` | Riscaldamento: A1 e A2 online, ma il sensore si sta ancora scaldando. Si accettano **solo nuove registrazioni**; un login riceve `ERROR` `sensor_not_ready` | → `SIGNUP` (POST signup), → `IDLE` (A2 dichiara `ready: true`), → `OFFLINE` |
+| `OFFLINE` | Almeno un Arduino è offline o mai sentito. Con il solo A2 offline si accettano **solo nuove registrazioni** (login → `ERROR` `sensor_not_ready`); con A1 offline nemmeno quelle (`POST /api/signup` → `409` `reader_offline`) | → `SIGNUP` (POST signup, solo con A1 online), → `IDLE`/`WARMUP` (tornano online) |
+| `SIGNUP` | In attesa dello scan di una card da registrare | → fase a riposo (card registrata, errore, timeout o annullamento) |
+| `MEASURING` | Misura in corso su A2 per un utente | → fase a riposo (risultato ricevuto o timeout misura, `partybox.measurement.timeout`, 30 s) |
 
-`IDLE` e `WARMUP` sono gli stati **a riposo** (nessuna operazione in corso). Alla fine di un signup o
-di una misura il BE torna a `WARMUP` se A2 è ancora in riscaldamento, altrimenti a `IDLE`; un cambio
-della presenza di A2 durante un'operazione conta solo alla fine. A2 offline (o mai sentito) non è
-`WARMUP`: il sistema resta `IDLE` (con A2 offline i login sono comunque rifiutati, 3.1).
+`IDLE`, `WARMUP` e `OFFLINE` sono gli stati **a riposo** (nessuna operazione in corso). Quale dei tre
+vale lo decide la presenza degli Arduino (4.3), in ordine di priorità: `OFFLINE` se A1 o A2 è offline
+(o il BE non l'ha mai sentito), poi `WARMUP` se A2 dichiara `ready: false`, altrimenti `IDLE`. All'avvio
+del BE il sistema è `OFFLINE` finché non arrivano le presenze retained (pochi ms se gli Arduino sono
+accesi). Un cambio di presenza durante un signup o una misura **non** li interrompe: conta solo alla fine,
+quando il BE torna alla fase a riposo che vale in quel momento (un riavvio breve di un Arduino può ancora
+concludere l'operazione, altrimenti scade il timeout).
 
 Uno scan su `nfc/scan` ricevuto mentre il BE è in `SIGNUP` o `MEASURING` viene ignorato, e il
 BE manda un feedback `BUSY` ad A1.
@@ -144,6 +151,7 @@ BE manda un feedback `BUSY` ad A1.
 |--------------|-------------------|----------------------|
 | `IDLE` | `IDLE` | `IDLE` |
 | `WARMUP` | `IDLE` (A1 non distingue il riscaldamento: un login riceve `ERROR` `sensor_not_ready`) | `IDLE` (A2 è già nel suo stato locale `WARMUP`, 4.4) |
+| `OFFLINE` | `IDLE` (con A2 offline un login riceve `ERROR` `sensor_not_ready`; se è A1 a essere offline troverà il retained quando torna) | `IDLE` |
 | `SIGNUP` | `SIGNUP` (`request_id`, `expires_in_s`, `name` di chi si registra) | `IDLE` |
 | `MEASURING` | `BUSY` (`user_id`, `name` di chi sta soffiando) | `MEASURING` (`user_id`, `name`) |
 
@@ -166,8 +174,9 @@ Ogni Arduino dichiara se è connesso, così la dashboard sa se è acceso:
 3. Prima di uno spegnimento ordinato pubblica `{"online": false}` (retained).
 
 A2 aggiunge `ready`: `{"online": true, "ready": false}` durante il riscaldamento del sensore,
-`{"online": true, "ready": true}` quando è pronto. Il BE non avvia misure con A2 dichiarato offline
-o non pronto (3.1), e inoltra `ready` alla dashboard.
+`{"online": true, "ready": true}` quando è pronto. Il BE non avvia misure con A2 offline, mai sentito
+o non pronto (3.1), e inoltra `ready` alla dashboard. La presenza dei due Arduino decide anche la fase
+a riposo del sistema (`IDLE`, `WARMUP`, `OFFLINE`, 4.1).
 
 Il Last Will parte quando il broker non sente il dispositivo per 1,5 × il suo keep-alive: Arduino
 e simulatori usano un keep-alive di **6 s** (`MQTT_KEEPALIVE_S`), quindi un dispositivo spento o
@@ -248,12 +257,13 @@ due schede (registrazione su A1, "soffia" su A2), ma le due schede sono in punti
 | Sistema occupato (`BUSY`) | 🟠 arancione | — |
 | Signup annullato (`CANCELLED`) | nessun esito: torna al colore di `IDLE` | — |
 
-Visto da fuori, nelle tre fasi del sistema (a regime, schede connesse):
+Visto da fuori, nelle fasi del sistema:
 
 | Fase del BE | A1 | A2 |
 |-------------|----|----|
 | `IDLE` | 🟢 verde | 🟢 verde |
 | `WARMUP` | 🟢 verde (un login dà 3 lampi 🔴) | 🟣 viola |
+| `OFFLINE` | spento, o 🟢 verde se è spento solo A2 (un login dà 3 lampi 🔴) | spento, o 🟢 verde se è spento solo A1 |
 | `SIGNUP` | 🔵 blu | 🟢 verde |
 | `MEASURING` | 🟡 giallo | 🔵 blu, 🟠 arancione mentre si soffia; alla fine 3 lampi 🟢 (o 🔴) e torna 🟢 |
 
@@ -341,10 +351,10 @@ Tutti i JSON (REST, SSE, MQTT, WS) sono in `snake_case`. Gli errori REST sono
 
 | Metodo | Path | Body | Risposte |
 |--------|------|------|----------|
-| `POST` | `/api/signup` | `{"first_name": "Mario", "last_name": "Rossi"}` | `200` stream SSE (vedi 5c) · `409` signup o misura in corso · `400` dati non validi |
+| `POST` | `/api/signup` | `{"first_name": "Mario", "last_name": "Rossi"}` | `200` stream SSE (vedi 5c) · `409` `system_busy` signup o misura in corso · `409` `reader_offline` lettore NFC offline · `400` dati non validi |
 | `POST` | `/api/signup/{request_id}/cancel` | — | `204` sempre, anche se il signup era già concluso (idempotente) · `400` `request_id` non UUID |
 | `GET` | `/api/leaderboard` | — | `200` stesso formato del messaggio WS `leaderboard` |
-| `GET` | `/api/status` | — | `200` `{"state": "IDLE" \| "WARMUP" \| "SIGNUP" \| "MEASURING", "user_id"?, "expires_at"?}` |
+| `GET` | `/api/status` | — | `200` `{"state": "IDLE" \| "WARMUP" \| "OFFLINE" \| "SIGNUP" \| "MEASURING", "user_id"?, "expires_at"?}` |
 | `GET` | `/api/devices` | — | `200` stesso formato del messaggio WS `devices` (senza `type`) |
 | `GET` | `/api/users` | — | `200` `[{"user_id", "first_name", "last_name", "card_uid", "registered_at", "measurements_count", "best_mg_l"?, "best_percent"?, "override_mg_l"?, "override_percent"?}]`, più recenti prima (best assenti se nessuna misura, override assenti se non impostato) |
 | `PATCH` | `/api/users/{id}` | `{"first_name", "last_name"}` | `200` utente aggiornato · `400` dati non validi · `404` |
@@ -364,7 +374,7 @@ A2 non manda un risultato: senza soffio la misura fallisce per timeout come semp
 Gli endpoint di gestione (`/api/users`, `DELETE /api/measurements`) servono alla dashboard
 dell'operatore. `card_uid` (UID della card NFC, esadecimale maiuscolo) esce dal BE solo verso la
 dashboard: lista utenti, log registrazioni e `user_registered`. Le eliminazioni sono rifiutate con `409` (`system_busy`) durante una misura o un
-signup (in `WARMUP` sono permesse). Dopo ogni modifica il BE manda via WebSocket la `leaderboard` aggiornata e `data_changed`.
+signup (in `WARMUP` e `OFFLINE` sono permesse). Dopo ogni modifica il BE manda via WebSocket la `leaderboard` aggiornata e `data_changed`.
 | `GET` | `/api/activity?limit=20` | — | `200` `{"registrations": [{"user_id", "first_name", "last_name", "card_uid", "registered_at"}], "measurements": [{"measurement_id", "user_id", "first_name", "last_name", "value_mv", "mg_l", "percent", "measured_at"}]}`, più recenti prima; `limit` 1–100 (default 20) |
 | `GET` | `/api/settings` | — | `200` `{"takeover_enabled": false}` |
 | `PATCH` | `/api/settings` | `{"takeover_enabled": true}` | `200` impostazioni aggiornate (anche via WS `settings` a tutti) · `400` valore mancante |
@@ -414,7 +424,7 @@ campo `type`:
 
 ```json
 {"type": "leaderboard", "generated_at": "...", "entries": [{"rank": 1, "user_id": 42, "first_name": "Mario", "last_name": "Rossi", "last_value_mv": 1234, "last_mg_l": 0.69, "last_percent": 32, "measurements_count": 3, "last_measured_at": "..."}]}
-{"type": "status", "state": "IDLE" | "WARMUP" | "SIGNUP" | "MEASURING", "user_id": 42, "expires_at": "..."}
+{"type": "status", "state": "IDLE" | "WARMUP" | "OFFLINE" | "SIGNUP" | "MEASURING", "user_id": 42, "expires_at": "..."}
 {"type": "measure_started", "user_id": 42, "first_name": "Mario", "last_name": "Rossi"}
 {"type": "measure_result", "user_id": 42, "first_name": "Mario", "last_name": "Rossi", "value_mv": 1234, "mg_l": 0.69, "percent": 32, "measured_at": "..."}
 {"type": "measure_failed", "user_id": 42, "reason": "timeout" | "invalid_value" | "sensor_not_ready"}
@@ -440,6 +450,9 @@ parte solo se c'era un primo da spodestare: chi entra in una classifica vuota co
 
 Lo `status` `WARMUP` (4.1) arriva quando A2 dichiara `ready: false` a sistema fermo: la dashboard mostra
 "Riscaldamento" (si accettano solo nuove registrazioni). Torna `IDLE` quando A2 è pronto.
+Lo `status` `OFFLINE` arriva quando un Arduino va offline a sistema fermo: la dashboard mostra "Offline"
+con il dispositivo spento (dal messaggio `devices`) e, se è spento il lettore, disabilita il tasto di
+registrazione.
 
 `devices` arriva a ogni cambio di presenza (4.3); `since` è null finché il BE non ha
 ricevuto nulla da quel dispositivo. `sensor.ready` dice se il sensore ha finito il

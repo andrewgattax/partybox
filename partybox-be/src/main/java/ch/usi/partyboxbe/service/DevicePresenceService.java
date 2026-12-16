@@ -50,13 +50,10 @@ public class DevicePresenceService {
         }
     }
 
-    /**
-     * {@code true} se A2 non può misurare: dichiarato offline o ancora in riscaldamento. Se il BE non
-     * ha mai ricevuto la presenza di A2 (es. firmware che non la pubblica) la misura parte comunque.
-     */
+    /** {@code true} se A2 non può misurare: offline, mai sentito o ancora in riscaldamento. */
     public boolean sensorNotReady() {
         DevicePresenceDto sensor = get(Device.SENSOR);
-        return sensor.since() != null && (!sensor.online() || Boolean.FALSE.equals(sensor.ready()));
+        return !sensor.online() || Boolean.FALSE.equals(sensor.ready());
     }
 
     public DevicesDto snapshot() {

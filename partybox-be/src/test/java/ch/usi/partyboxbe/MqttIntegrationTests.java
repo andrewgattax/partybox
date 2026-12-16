@@ -65,6 +65,9 @@ class MqttIntegrationTests {
         MqttConnectOptions options = new MqttConnectOptions();
         options.setCleanSession(true);
         device.connect(options);
+        // Arduino online a prescindere dai retained sul broker, così il sistema parte da IDLE
+        presenceService.update(ch.usi.partyboxbe.model.Device.NFC, true, null);
+        presenceService.update(ch.usi.partyboxbe.model.Device.SENSOR, true, true);
     }
 
     @AfterEach

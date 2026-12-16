@@ -15,6 +15,7 @@ public enum ErrorCode {
     CARD_NOT_REGISTERED(HttpStatus.NOT_FOUND, "Card non registrata"),
     CARD_ALREADY_REGISTERED(HttpStatus.CONFLICT, "Card già registrata"),
     SYSTEM_BUSY(HttpStatus.CONFLICT, "Sistema occupato"),
+    READER_OFFLINE(HttpStatus.CONFLICT, "Lettore NFC offline"),
     STALE_REQUEST(HttpStatus.CONFLICT, "Richiesta scaduta o non più valida"),
     INVALID_DEVICE_MESSAGE(HttpStatus.BAD_REQUEST, "Messaggio dispositivo non valido"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Errore interno");

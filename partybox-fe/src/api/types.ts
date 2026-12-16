@@ -1,11 +1,14 @@
 // Contratti BE → FE (PROJECT_SPECS.md §5b–5d). Tutti i JSON sono snake_case.
 
-/** `IDLE` e `WARMUP` sono a riposo: in `WARMUP` (sensore in riscaldamento) si accettano solo registrazioni. */
-export type Phase = 'IDLE' | 'WARMUP' | 'SIGNUP' | 'MEASURING'
+/**
+ * `IDLE`, `WARMUP` e `OFFLINE` sono a riposo (§4.1). In `WARMUP` (sensore in riscaldamento) e in `OFFLINE`
+ * con il solo etilometro spento si accettano solo registrazioni; con il lettore NFC spento nemmeno quelle.
+ */
+export type Phase = 'IDLE' | 'WARMUP' | 'OFFLINE' | 'SIGNUP' | 'MEASURING'
 
-/** `true` se non c'è nessuna operazione in corso: si può registrare e modificare i dati. */
+/** `true` se non c'è nessuna operazione in corso: si possono modificare i dati. */
 export function isResting(phase: Phase | undefined): boolean {
-  return phase === 'IDLE' || phase === 'WARMUP'
+  return phase === 'IDLE' || phase === 'WARMUP' || phase === 'OFFLINE'
 }
 
 export interface LeaderboardEntry {
