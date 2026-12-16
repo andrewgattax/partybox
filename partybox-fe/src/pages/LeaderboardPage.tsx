@@ -21,7 +21,7 @@ const TICKER = [
   'Registrati in cassa e sfida la classifica',
   'Più alto il numero, più alta la gloria',
   'Il designated driver offre l’acqua',
-  'Bevi responsabilmente · torna a casa in taxi',
+  'Bevi irresponsabilmente · la festa continua',
   'Una card, una leggenda',
 ]
 
