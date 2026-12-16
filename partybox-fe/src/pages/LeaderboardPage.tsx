@@ -21,7 +21,7 @@ const TICKER = [
   'Registrati in cassa e sfida la classifica',
   'Più alto il numero, più alta la gloria',
   'Il designated driver offre l’acqua',
-  'Bevi responsabilmente · torna a casa in taxi',
+  'Bevi irresponsabilmente · la festa continua',
   'Una card, una leggenda',
 ]
 
@@ -39,7 +39,7 @@ export function LeaderboardPage({ feed }: { feed: LiveFeed }) {
   // audio dell'annuncio: il browser lo blocca finché qualcuno non clicca o preme un tasto sulla pagina
   const audio = useAudioUnlock()
 
-  // ---- nuovo primo in classifica ----
+  // ---- nuovo primo in classifica (annuncio solo se attivato dalla dashboard) ----
   const [queue, setQueue] = useState<LeaderboardEntry[]>([])
   // chi ha appena fatto una misura: l'annuncio parte solo se è lui il nuovo primo, non per un primo
   // cambiato da un'eliminazione o da un reset fatto dalla dashboard
@@ -55,7 +55,10 @@ export function LeaderboardPage({ feed }: { feed: LiveFeed }) {
   if (entries !== seen) {
     setSeen(entries)
     const top = entries?.[0]
-    if (seen && top && top.user_id !== seen[0]?.user_id && top.user_id === justMeasured) {
+    // serve un primo da spodestare: chi entra in una classifica vuota compare e basta. Con l'annuncio
+    // disattivato dalla dashboard il nuovo primo sale sul tabellone senza takeover
+    const previousTop = seen?.[0]
+    if (feed.takeoverEnabled && previousTop && top && top.user_id !== previousTop.user_id && top.user_id === justMeasured) {
       setQueue((q) => [...q, top])
       setHeld(held ?? seen)
       setHoldId((n) => n + 1)

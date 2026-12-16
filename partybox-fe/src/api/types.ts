@@ -93,6 +93,16 @@ export interface WsDataChanged {
   scope: 'users' | 'measurements'
 }
 
+/** Impostazioni della serata (GET|PATCH /api/settings). */
+export interface Settings {
+  /** Annuncio "TOP DESIGNATED DRIVER" sul TV quando qualcuno spodesta il primo. */
+  takeover_enabled: boolean
+}
+
+export interface WsSettings extends Settings {
+  type: 'settings'
+}
+
 export type WsMessage =
   | WsLeaderboard
   | WsStatus
@@ -103,6 +113,7 @@ export type WsMessage =
   | WsUserRegistered
   | WsDevices
   | WsDataChanged
+  | WsSettings
 
 // ---- Gestione utenti (GET /api/users) ----
 

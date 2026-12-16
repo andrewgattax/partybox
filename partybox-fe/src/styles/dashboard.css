@@ -305,6 +305,39 @@
   color: var(--dim);
 }
 
+/* ---- Annuncio TV: interruttore del takeover, oro quando è attivo ---- */
+
+.dash .tvswitch.is-on {
+  box-shadow: inset 6px 0 0 var(--gold), 0 8px 0 var(--step);
+}
+.tvswitch__body {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.tvswitch__title {
+  color: var(--muted);
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.tvswitch.is-on .tvswitch__title {
+  color: var(--gold);
+}
+.tvswitch__detail {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.tvswitch .btn {
+  flex: none;
+}
+.tvswitch .banner {
+  margin-top: 12px;
+}
+
 /* ---- Stato del sistema: targa colorata come il LED del lettore ---- */
 
 .sysstate {

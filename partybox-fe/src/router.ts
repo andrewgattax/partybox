@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 
 /** Router minimale su History API: le pagine sono poche, niente libreria. */
-export type Route = '/leaderboard' | '/dashboard' | '/dashboard/users' | '/'
+export type Route = '/leaderboard' | '/dashboard' | '/dashboard/users' | '/presentation' | '/'
 
-const ROUTES: readonly Route[] = ['/leaderboard', '/dashboard', '/dashboard/users']
+const ROUTES: readonly Route[] = ['/leaderboard', '/dashboard', '/dashboard/users', '/presentation']
 
 function current(): Route {
   const path = window.location.pathname.replace(/\/+$/, '') || '/'

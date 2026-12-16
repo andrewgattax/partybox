@@ -27,6 +27,8 @@ export interface LiveFeed {
   status: SystemStatus | null
   measuring: Measuring | null
   devices: Devices | null
+  /** Annuncio del nuovo primo sul TV attivo (null finché il BE non l'ha detto). */
+  takeoverEnabled: boolean | null
   /** Ultimo utente misurato, per evidenziarne la riga. */
   lastResultUserId: number | null
   /** Riceve ogni messaggio WS dopo che lo stato è stato aggiornato (per i log della dashboard). */
@@ -38,7 +40,7 @@ const BACKOFF_MAX_MS = 30_000
 
 /**
  * Connessione WebSocket nativa a `/ws` (PROJECT_SPECS §5d), con riconnessione a backoff
- * esponenziale. Alla (ri)connessione il BE manda subito `leaderboard`, `status` e `devices`.
+ * esponenziale. Alla (ri)connessione il BE manda subito `leaderboard`, `status`, `devices` e `settings`.
  */
 export function useLiveFeed(): LiveFeed {
   const [connection, setConnection] = useState<ConnectionState>('connecting')
@@ -48,6 +50,7 @@ export function useLiveFeed(): LiveFeed {
   const [status, setStatus] = useState<SystemStatus | null>(null)
   const [measuring, setMeasuring] = useState<Measuring | null>(null)
   const [devices, setDevices] = useState<Devices | null>(null)
+  const [takeoverEnabled, setTakeoverEnabled] = useState<boolean | null>(null)
   const [lastResultUserId, setLastResultUserId] = useState<number | null>(null)
 
   // nomi noti per user_id (da leaderboard e measure_started), per lo status MEASURING
@@ -93,6 +96,9 @@ export function useLiveFeed(): LiveFeed {
         break
       case 'devices':
         setDevices({ nfc: msg.nfc, sensor: msg.sensor })
+        break
+      case 'settings':
+        setTakeoverEnabled(msg.takeover_enabled)
         break
       case 'measure_failed':
       case 'card_unknown':
@@ -163,5 +169,5 @@ export function useLiveFeed(): LiveFeed {
     }
   }, [handle])
 
-  return { connection, retryIn, entries, generatedAt, status, measuring, devices, lastResultUserId, subscribe }
+  return { connection, retryIn, entries, generatedAt, status, measuring, devices, takeoverEnabled, lastResultUserId, subscribe }
 }
