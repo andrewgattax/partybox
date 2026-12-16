@@ -43,6 +43,8 @@ Valori calcolati dal backend: sul TV solo **mg/l**; in dashboard mg/l e **percen
   registrazione utenti, stato in tempo reale dei due Arduino
   (online/offline, stato comandato dal BE, colore teorico del LED, ultimo evento), log di registrazioni
   e misure, classifica compatta (il tabellone in miniatura, primi tre in oro/argento/bronzo).
+- **`/presentation`** — sfondo per presentare il progetto: titolo PARTYBOX in oro nello stile del tabellone,
+  statico con poche animazioni in loop. Tasto **`F`** per lo schermo intero.
 
 ## Struttura
 
@@ -67,7 +69,7 @@ src/
 │   ├── dashboard/          DeviceMonitor, ActivityLog, MiniLeaderboard
 │   ├── SignupPanel.tsx     form di registrazione (usato dalla dashboard)
 │   └── ConnectionBadge.tsx
-└── styles/                 leaderboard.css (TV), dashboard.css (operatore)
+└── styles/                 leaderboard.css (TV), dashboard.css (operatore), presentation.css
 ```
 
 Note:
