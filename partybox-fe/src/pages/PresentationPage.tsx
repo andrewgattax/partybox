@@ -3,6 +3,9 @@ import '@fontsource/poppins/600.css'
 import '@fontsource/poppins/800.css'
 import '../styles/presentation.css'
 
+/** Autori del progetto, nelle celle sotto il titolo. */
+const AUTHORS = ['Manuel Montaruli', 'Andrea Gatta', 'Matteo De Finis']
+
 /** Bollicine che salgono sullo sfondo: posizioni fisse, così la pagina è uguale a ogni apertura. */
 const BUBBLES = Array.from({ length: 22 }, (_, i) => ({
   left: (i * 37 + 11) % 100,
@@ -55,7 +58,7 @@ export function PresentationPage() {
       <main className="pres__hero">
         <p className="pres__kicker">
           <span className="pres__live" aria-hidden />
-          Progetto IoT
+          Progetto <span className="pres__iot">IoT</span>
         </p>
         <h1 className="pres__title">
           <span className="pres__medal" aria-hidden>
@@ -69,15 +72,11 @@ export function PresentationPage() {
           </span>
         </h1>
         <p className="pres__tagline">
-          <span className="pres__cell">
-            <span>Card NFC</span>
-          </span>
-          <span className="pres__cell">
-            <span>Etilometro</span>
-          </span>
-          <span className="pres__cell pres__cell--gold">
-            <span>Classifica live</span>
-          </span>
+          {AUTHORS.map((name) => (
+            <span key={name} className="pres__cell">
+              <span>{name}</span>
+            </span>
+          ))}
         </p>
       </main>
 

@@ -101,6 +101,10 @@
   box-shadow: 0 0 1.2vh #ff4d6d;
   animation: pres-live 1.4s ease-in-out infinite;
 }
+/* "IoT" con la o minuscola: niente maiuscolo forzato del kicker */
+.pres__iot {
+  text-transform: none;
+}
 @keyframes pres-live {
   50% { transform: scale(0.6); opacity: 0.5; }
 }
@@ -159,7 +163,7 @@
   50% { transform: rotate(8deg); }
 }
 
-/* sottotitolo in celle inclinate, come le righe del tabellone */
+/* autori in celle inclinate, come le righe del tabellone */
 .pres__tagline {
   display: flex;
   gap: 1.6vw;
@@ -178,11 +182,6 @@
 }
 .pres__cell > span {
   transform: skewX(12deg);
-}
-.pres__cell--gold {
-  background: var(--gold-grad);
-  color: var(--purple-900);
-  font-weight: 800;
 }
 
 .pres__hint {
