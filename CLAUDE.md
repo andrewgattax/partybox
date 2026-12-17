@@ -100,9 +100,8 @@ La storia dei vecchi repo separati è conservata sotto ogni sottocartella (`git 
       colorato come il LED (verde pronto, blu registrazione, giallo misura), interruttore "Annuncio TV" (`TakeoverPanel`), registrazione utenti, monitor
       degli Arduino (presenza, stato comandato, LED teorico, ultimo evento; "Riscaldamento" viola quando il BE è in `WARMUP`, "Offline" rosso in `OFFLINE`, con il tasto di registrazione disabilitato se è spento il lettore), log registrazioni (con UID della card) e misure
       (storico da `GET /api/activity` + eventi live, `hooks/useActivity.ts`), classifica compatta come mini tabellone.
-  - `/presentation` — sfondo statico per presentare il progetto (`pages/PresentationPage.tsx`, `styles/presentation.css`):
-    titolo PARTYBOX in oro nello stile del tabellone, nomi degli autori, animazioni in loop (fasce, bollicine,
-    riflesso). Non usa il feed. Tasti `D` e `L`: passano subito a dashboard e classifica (navigazione interna, lo schermo intero resta).
+  - `/presentation` — slide del corso (EdgeComputingIoT26) a tutto schermo come immagine (`public/presentation.png`,
+    `pages/PresentationPage.tsx`, `styles/presentation.css`). Non usa il feed. Tasti `D` e `L`: passano subito a dashboard e classifica (navigazione interna, lo schermo intero resta).
   - Tasto `F` su tutte le pagine: schermo intero (`hooks/useFullscreen.ts`, registrato una volta in `App.tsx`;
     ignorato mentre si scrive in un campo e con Ctrl/Cmd/Alt).
   - In Docker: `Dockerfile` (build Vite + nginx, `VITE_API_URL` come build arg) e `nginx.conf` (fallback SPA).
