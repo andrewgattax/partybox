@@ -45,17 +45,9 @@ guest, A2 measures, and the two boards talk to each other directly over a peer-t
 example BLE). The system logic, the storage of users and measurements and the network interface
 used to serve the data and receive requests would all live on the boards.
 
-```
- ┌────────────────────────────┐    peer-to-peer     ┌────────────────────────────┐
- │ Box (Arduino 1)            │    (e.g. BLE)       │ The Gun (Arduino 2)        │
- │ NFC reader, display, LED   │◄───────────────────►│ sensor, display, LED       │
- └─────────────┬──────────────┘                     └──────────────┬─────────────┘
-               └──────────────────────────┬────────────────────────┘
-                                          │ logic, storage and network
-                                          │ interface on the boards
-                                          ▼
-                               clients on the network
-```
+![Intended architecture: everything on the boards](img/architecture-intended.svg)
+
+*Figure 1 — Intended architecture: the two boards talk to each other and host logic, storage and network interface.*
 
 ### 3.2 Actual (MVP): fog computing
 
@@ -67,24 +59,9 @@ and user interface onto it, and to keep the boards as edge devices for sensing a
 The laptop works as a **fog node**: it sits next to the devices, on the same local Wi-Fi network (a
 hotspot), and nothing runs in the cloud.
 
-```
-  EDGE: sensing and actuation            FOG: orchestration, storage, UI
-                                         laptop, 4 Docker containers
- ┌────────────────────────────┐         ┌──────────────────────────────────┐
- │ Box (Arduino 1)            │  MQTT   │ MQTT broker (Mosquitto)          │
- │ NFC reader, display, LED   │◄───────►│        ▲                         │
- └────────────────────────────┘  Wi-Fi  │        ▼                         │
- ┌────────────────────────────┐         │ Backend (Spring Boot) ◄─► MySQL  │
- │ The Gun (Arduino 2)        │◄───────►│ state machine, logic             │
- │ sensor, display, LED       │         │                                  │
- └────────────────────────────┘         │ Frontend (React)                 │
-                                        └────────────────┬─────────────────┘
-                                                         │ WebSocket, SSE, REST
-                                        ┌────────────────┴─────────────────┐
-                                        │ TV: live leaderboard             │
-                                        │ laptop: operator dashboard       │
-                                        └──────────────────────────────────┘
-```
+![Actual architecture: edge and fog](img/architecture-actual.svg)
+
+*Figure 2 — Actual architecture (MVP): the boards sense and actuate at the edge; the laptop is the fog node.*
 
 - The boards connect over Wi-Fi to the MQTT broker and only speak MQTT (§5).
 - The **backend** (Java, Spring Boot) is the single source of truth: it owns the state machine
@@ -120,24 +97,9 @@ applies is decided by the presence of the boards (§5), in order of priority: `O
 `WARMUP`, then `IDLE`. The backend starts in `OFFLINE` and stays there until it hears from both
 boards.
 
-```
- ┌───────── resting phases, chosen by the presence of the boards ──────────┐
- │                                                                         │
- │   OFFLINE  ◄────►  WARMUP  ◄────►  IDLE                                 │
- │   a board is off   sensor heating  both boards ready                    │
- │                                                                         │
- └──────────┬───────────────────────────────────────┬──────────────────────┘
-            │ registration from the dashboard       │ registered card tapped
-            │ (any resting phase, reader online)    │ (only from IDLE)
-            ▼                                       ▼
-         SIGNUP                                  MEASURING
-         waiting for the card (30 s)             waiting for the breath (30 s)
-            │                                       │
-            │ registered, error,                    │ saved, invalid value
-            │ timeout or cancelled                  │ or timeout
-            ▼                                       ▼
-         back to the resting phase that holds at that moment
-```
+![Backend phases and transitions](img/phases.svg)
+
+*Figure 3 — Phases of the backend. Solid arrows start an operation, dotted arrows end it.*
 
 A few rules keep the state machine consistent:
 
@@ -439,15 +401,15 @@ breaths of a person who had been drinking.
 
 ![Session 1: the whole log](img/sensor-overview.png)
 
-*Figure 1 — Session 1 (about 35 minutes). Grey: raw samples at 10 Hz; black: 1 s moving average
+*Figure 4 — Session 1 (about 35 minutes). Grey: raw samples at 10 Hz; black: 1 s moving average
 (its drops at the very beginning and at the very end are artifacts of the averaging at the edges of
 the data). Red: breaths of a person who had been drinking; blue: breaths of a sober person; orange
 dashed lines: abrupt steps of the signal within less than a second.*
 
 ![Session 1: zoom on every event](img/sensor-events.png)
 
-*Figure 2 — Zoom on each breath (from 30 s before its start to 60 s after its end) and, bottom
-right, on the two jumps with no event marked. Same colours as Figure 1; the final drop in the
+*Figure 5 — Zoom on each breath (from 30 s before its start to 60 s after its end) and, bottom
+right, on the two jumps with no event marked. Same colours as Figure 4; the final drop in the
 "blowing @ 2088s" panel is the same edge artifact (end of the log).*
 
 - **There is no stable baseline.** With no breath marked, the output ranged from about 80 mV to about
